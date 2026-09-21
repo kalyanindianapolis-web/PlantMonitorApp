@@ -6,6 +6,9 @@ import BackgroundTasks
 /// NOTE: iOS decides when (and whether) to run these — intervals can be hours
 /// apart and won't run if the app is force-quit. This is best-effort; the HA
 /// Companion app remains the reliable alerting path (see README).
+///
+/// Since the move to Supabase these now work off the home network too, so a dry
+/// alert can reach you while you're out.
 enum BackgroundRefresh {
     static let taskIdentifier = "com.plantmonitor.refresh"
 
@@ -27,12 +30,11 @@ enum BackgroundRefresh {
         schedule()  // always queue the next one
 
         let work = Task {
-            let client = HomeAssistantClient()
-            let threshold = UserDefaults.standard.double(forKey: "ha.dryThreshold")
+            let client = SupabaseClient()
             do {
                 let sensors = try await client.fetchMoistureSensors()
                 await NotificationManager.notifyDryPlants(
-                    sensors, threshold: threshold == 0 ? 25 : threshold)
+                    sensors, threshold: AppSettings.dryThreshold)
                 task.setTaskCompleted(success: true)
             } catch {
                 task.setTaskCompleted(success: false)

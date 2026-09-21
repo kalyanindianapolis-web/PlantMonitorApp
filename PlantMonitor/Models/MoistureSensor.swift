@@ -35,11 +35,11 @@ enum MoistureBand {
     }
 }
 
-/// A live moisture reading derived from one HA sensor entity.
+/// A live moisture reading for one plant, from the `latest_readings` view.
 struct MoistureSensor: Identifiable, Hashable {
     let id: String          // entity_id, e.g. "sensor.snake_plant_moisture"
-    let name: String        // friendly name without a trailing "Moisture"
-    let value: Double?      // percent, nil if unavailable
+    let name: String        // display name as stored in the `plants` table
+    let value: Double?      // percent, nil if the plant has no readings yet
     let unit: String
     let lastUpdated: Date?
 
@@ -50,35 +50,12 @@ struct MoistureSensor: Identifiable, Hashable {
         return "\(Int(value.rounded()))\(unit)"
     }
 
-    init(entity: HAEntity, strippingPrefix prefix: String = "") {
-        self.id = entity.entityId
-        var friendly = entity.attributes.friendlyName ?? Self.nameFromEntityId(entity.entityId)
-        // Drop the shared ESPHome device prefix (e.g. "Plant-Monitor-Living-Room ").
-        if !prefix.isEmpty, friendly.hasPrefix(prefix) {
-            friendly = String(friendly.dropFirst(prefix.count))
-        }
-        // Drop a trailing "Moisture" so the UI reads "Snake Plant" not "Snake Plant Moisture".
-        friendly = friendly
-            .replacingOccurrences(of: " Moisture", with: "")
-            .trimmingCharacters(in: .whitespaces)
-        self.name = friendly.isEmpty ? Self.nameFromEntityId(entity.entityId) : friendly
-        self.value = Double(entity.state)   // "unavailable"/"unknown" -> nil
-        self.unit = entity.attributes.unitOfMeasurement ?? "%"
-        self.lastUpdated = entity.lastUpdated
-    }
-
-    /// Longest shared device-name prefix across the moisture entities' friendly names,
-    /// trimmed to a word boundary. Empty when there's nothing meaningful to strip.
-    static func commonDevicePrefix(of entities: [HAEntity]) -> String {
-        let names = entities.compactMap { $0.attributes.friendlyName }
-        guard names.count > 1 else { return "" }
-        var prefix = names[0]
-        for name in names.dropFirst() {
-            prefix = String(prefix.commonPrefix(with: name))
-        }
-        // Keep up to and including the last space so we never cut a word in half.
-        guard let lastSpace = prefix.lastIndex(of: " ") else { return "" }
-        return String(prefix[...lastSpace])
+    init(row: LatestReading) {
+        self.id = row.entityId
+        self.name = row.name.isEmpty ? Self.nameFromEntityId(row.entityId) : row.name
+        self.value = row.value
+        self.unit = "%"
+        self.lastUpdated = row.recordedAt
     }
 
     /// Fallback name derived from the entity_id, e.g. "sensor.snake_plant_moisture" -> "Snake Plant".

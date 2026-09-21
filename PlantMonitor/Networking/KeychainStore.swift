@@ -1,23 +1,27 @@
 import Foundation
 import Security
 
-/// Minimal Keychain wrapper for the single HA long-lived access token.
-/// We never persist the token in UserDefaults or hardcode it.
+/// Minimal Keychain wrapper for the Supabase anon key.
+/// We never persist the key in UserDefaults or hardcode it.
 enum KeychainStore {
-    private static let service = "com.plantmonitor.homeassistant"
-    private static let account = "ha-long-lived-token"
+    private static let service = "com.plantmonitor.supabase"
+    private static let account = "supabase-anon-key"
 
-    static func saveToken(_ token: String) {
-        let data = Data(token.utf8)
+    /// Returns the `SecItemAdd` status so callers can report a failure instead of
+    /// silently ending up with no key — which otherwise surfaces as a misleading
+    /// "key is missing" error on the next request.
+    @discardableResult
+    static func saveKey(_ key: String) -> OSStatus {
+        let data = Data(key.utf8)
         // Delete any existing item first so SecItemAdd doesn't fail with errSecDuplicateItem.
         SecItemDelete(baseQuery as CFDictionary)
         var query = baseQuery
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(query as CFDictionary, nil)
+        return SecItemAdd(query as CFDictionary, nil)
     }
 
-    static func loadToken() -> String? {
+    static func loadKey() -> String? {
         var query = baseQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -27,11 +31,11 @@ enum KeychainStore {
         return String(data: data, encoding: .utf8)
     }
 
-    static func deleteToken() {
+    static func deleteKey() {
         SecItemDelete(baseQuery as CFDictionary)
     }
 
-    static var hasToken: Bool { loadToken()?.isEmpty == false }
+    static var hasKey: Bool { loadKey()?.isEmpty == false }
 
     private static var baseQuery: [String: Any] {
         [

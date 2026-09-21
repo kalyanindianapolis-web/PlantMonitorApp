@@ -37,11 +37,9 @@ struct DashboardView: View {
         .task {
             await NotificationManager.requestAuthorization()
             BackgroundRefresh.schedule()
-            app.startPolling()
         }
         // Runs once when the sensor list first loads (and again only if it changes).
         .task(id: app.sensors.map(\.id)) { await bootstrap() }
-        .onDisappear { app.stopPolling() }
     }
 
     private func profile(for entityId: String) -> PlantProfile? {
@@ -74,9 +72,9 @@ struct DashboardView: View {
 
     private var notConfigured: some View {
         ContentUnavailableView {
-            Label("Connect to Home Assistant", systemImage: "house")
+            Label("Connect to Supabase", systemImage: "externaldrive.badge.icloud")
         } description: {
-            Text("Add your Home Assistant URL and access token to see your plants.")
+            Text("Add your Supabase project URL and anon key to see your plants.")
         } actions: {
             NavigationLink("Open Settings") { SettingsView() }
                 .buttonStyle(.borderedProminent)
@@ -85,13 +83,13 @@ struct DashboardView: View {
 
     private var empty: some View {
         ContentUnavailableView {
-            Label(app.lastError == nil ? "No moisture sensors" : "Couldn't reach Home Assistant",
+            Label(app.lastError == nil ? "No plants yet" : "Couldn't reach Supabase",
                   systemImage: app.lastError == nil ? "drop" : "wifi.exclamationmark")
         } description: {
             if let error = app.lastError {
                 Text(error)
             } else {
-                Text("Connected, but no entities ending in “_moisture” were found in Home Assistant.")
+                Text("Connected, but the plants table is empty. Run supabase/schema.sql to add your six plants.")
             }
         } actions: {
             Button("Retry") { Task { await app.refresh() } }

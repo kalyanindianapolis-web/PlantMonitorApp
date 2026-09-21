@@ -1,0 +1,64 @@
+# Plant Monitor — 5-minute push of the calibrated moisture sensors to Supabase
+#
+# Paste into automations.yaml (or Settings → Automations → ⋮ → Edit in YAML on a new
+# automation), then reload automations.
+#
+# Why every 5 minutes and not on every state change: the ESP32 samples at
+# update_interval: 60s, so state-change triggers would write 8,640 rows/day
+# (~3.2M/year) and crowd Supabase's 500 MB free tier. At 5 minutes it's ~1,728
+# rows/day, which leaves years of headroom and is still finer resolution than the
+# app's 60-second dashboard poll can show.
+
+- alias: Push plant moisture to Supabase
+  id: plant_monitor_supabase_push
+  description: >-
+    Sends the current value of each calibrated soil-moisture sensor to the Supabase `readings`
+    table so the iPhone app can read them from outside the house.
+  mode: single
+  triggers:
+    - trigger: time_pattern
+      minutes: "/5"
+  actions:
+    - repeat:
+        # `entity` is the real Home Assistant entity_id, which ESPHome prefixes with
+        # the device friendly_name ("Plant-Monitor-Living-Room"). `key` is the short,
+        # stable id stored in Supabase and used by the iPhone app's local profiles.
+        # Keeping them separate means renaming the ESPHome device only changes this
+        # file — the database keys and the app's saved care profiles stay valid.
+        for_each:
+          - entity: sensor.plant_monitor_living_room_snake_plant_moisture
+            key: sensor.snake_plant_moisture
+          - entity: sensor.plant_monitor_living_room_zz_plant_moisture
+            key: sensor.zz_plant_moisture
+          - entity: sensor.plant_monitor_living_room_devils_ivy_moisture
+            key: sensor.devils_ivy_moisture
+        sequence:
+          # Skip sensors that are offline or still starting up — the column is
+          # NOT NULL and "unavailable" isn't a number.
+          #
+          # This must be if/then, not a bare `condition:`. A failing condition inside
+          # a repeat sequence aborts the entire loop, so one offline sensor would stop
+          # every plant after it from being pushed. if/then skips just that item.
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ states(repeat.item.entity) not in ['unavailable', 'unknown', 'none', ''] and
+                     states(repeat.item.entity) | float(default=None) is not none }}
+            then:
+              - action: rest_command.supabase_push_reading
+                data:
+                  entity_id: "{{ repeat.item.key }}"
+                  value: "{{ states(repeat.item.entity) | float }}"
+
+# ---------------------------------------------------------------------------
+# Verifying it works:
+#   1. Developer Tools → Actions → run `rest_command.supabase_push_reading` once
+#      with entity_id: sensor.snake_plant_moisture, value: 42 — it should return
+#      status 201.
+#   2. In Supabase: `select * from readings order by recorded_at desc limit 10;`
+#   3. Watch it tick: re-run that query after 5 minutes and confirm recorded_at moved.
+#
+# If you get 401/403, the key in secrets.yaml is the anon key rather than
+# service_role. If you get 409, the entity_id has no matching row in `plants` —
+# the foreign key is rejecting it; add it to the plants table.
+# ---------------------------------------------------------------------------

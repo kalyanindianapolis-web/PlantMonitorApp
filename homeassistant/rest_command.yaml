@@ -1,0 +1,38 @@
+# Plant Monitor — push readings to Supabase
+#
+# Paste into Home Assistant's configuration.yaml (File Editor / Studio Code Server
+# add-on), then Developer Tools → YAML → Restart. If you already have a
+# `rest_command:` block, add `supabase_push_reading:` under it rather than a second
+# top-level key.
+#
+# Credentials go in secrets.yaml (below), NOT inline. The ESPHome config in
+# ../Soil Moisture/ hardcodes its Wi-Fi password in plaintext and survives only by
+# being gitignored — don't repeat that pattern here.
+
+rest_command:
+  supabase_push_reading:
+    url: "https://zzltwlzynvyvpwzbhxjl.supabase.co/rest/v1/readings"
+    method: POST
+    content_type: "application/json"
+    headers:
+      apikey: !secret supabase_service_key
+      Authorization: !secret supabase_authorization
+      # Don't send the inserted row back — we don't need it and it wastes bandwidth.
+      Prefer: "return=minimal"
+    payload: >-
+      {"entity_id": "{{ entity_id }}",
+       "value": {{ value }},
+       "recorded_at": "{{ now().isoformat() }}"}
+    timeout: 15
+
+# ---------------------------------------------------------------------------
+# Add to secrets.yaml (same directory as configuration.yaml):
+#
+#   supabase_service_key: "eyJhbGciOi...your service_role key..."
+#   supabase_authorization: "Bearer eyJhbGciOi...same service_role key..."
+#
+# Use the service_role key here, not the anon key: RLS grants anon SELECT only, so
+# an anon-key insert is rejected. The service_role key bypasses RLS and must stay on
+# the Pi — never put it in the iPhone app.
+# Find both under Supabase Dashboard → Project Settings → API.
+# ---------------------------------------------------------------------------

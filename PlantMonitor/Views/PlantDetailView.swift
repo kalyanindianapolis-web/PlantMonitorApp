@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// Detail screen: big gauge, history chart, watering log, care profile, LED control.
+/// Detail screen: big gauge, history chart, watering log, care profile.
 struct PlantDetailView: View {
     let entityId: String
 
@@ -30,7 +30,6 @@ struct PlantDetailView: View {
                 historySection
                 wateringSection
                 if let profile { careSection(profile) }
-                ledSection
             }
             .padding()
         }
@@ -126,32 +125,6 @@ struct PlantDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private var ledSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Locate / LED").font(.headline)
-            Text("Flash the LED strip to find this plant.")
-                .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                ledButton("Green", rgb: [0, 255, 0], color: .green)
-                ledButton("Yellow", rgb: [255, 180, 0], color: .yellow)
-                ledButton("Red", rgb: [255, 0, 0], color: .red)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private func ledButton(_ title: String, rgb: [Int], color: Color) -> some View {
-        Button {
-            Task { try? await app.client.setLEDColor(rgb: rgb) }
-        } label: {
-            Text(title).frame(maxWidth: .infinity)
-        }
-        .tint(color)
-        .buttonStyle(.bordered)
     }
 
     // MARK: Helpers

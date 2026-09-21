@@ -1,0 +1,129 @@
+# Plant Monitor — 5-minute push of thermostat climate data to Supabase
+#
+# Paste into automations.yaml (or Settings → Automations → ⋮ → Edit in YAML on a new
+# automation), then reload automations.
+#
+# *** REPLACE THE PLACEHOLDER ENTITY IDS BEFORE USING THIS ***
+# Every `climate.living_room`, `sensor.living_room_temperature`, and
+# `sensor.living_room_humidity` below is a placeholder. Look up your real ones under
+# Developer Tools -> States (filter for "climate." and "sensor." + your thermostat's
+# name) and replace all of them — there's one of each per metric action below.
+#
+# Same 5-minute cadence and reasoning as automation_supabase_push.yaml: state-change
+# triggers would write far more rows than the free tier needs, and 5 minutes is
+# already finer than the app's 60-second dashboard poll can show.
+#
+# Why dedicated sensors, not climate attributes, for temperature/humidity: HA's Nest
+# integration creates separate sensor.*_temperature / sensor.*_humidity entities
+# alongside the climate entity, and those are the cleaner source — reading them
+# directly avoids depending on which attributes a given climate integration happens
+# to expose.
+
+- alias: Push climate readings to Supabase
+  id: plant_monitor_climate_push
+  description: >-
+    Sends temperature, humidity, setpoint, and HVAC action for the living room
+    thermostat to Supabase's `climate_readings` table so the iPhone app can read
+    them from outside the house.
+  mode: single
+  triggers:
+    - trigger: time_pattern
+      minutes: "/5"
+  conditions:
+    # Guard the WHOLE push: skip every metric below when any source entity is
+    # unavailable/unknown/missing so we never write sentinel rows.
+    #
+    # All three entities are checked, not just the climate one. The temperature
+    # and humidity sensors are separate entities that can drop out on their own
+    # while the climate entity still looks healthy — and because `| float(0)`
+    # would then write 0, which is a perfectly plausible 0°C / 32°F reading
+    # rather than an obvious error, a bad row would be indistinguishable from a
+    # cold morning. Writing nothing is the safer failure: a gap in the chart is
+    # visible, a fabricated 32°F is not.
+    - condition: template
+      value_template: >-
+        {% set bad = ['unavailable', 'unknown', 'none', ''] %}
+        {{ states('climate.living_room') not in bad
+           and states('sensor.living_room_temperature') not in bad
+           and states('sensor.living_room_humidity') not in bad }}
+  actions:
+    - action: rest_command.supabase_push_climate
+      data:
+        entity_id: climate.living_room
+        metric: temperature
+        # Values are Celsius, deliberately: HA's Nest integration always reports
+        # Celsius regardless of the display-unit setting, so Celsius is the
+        # storage format everywhere; Fahrenheit conversion happens only in the
+        # app at render time.
+        value: "{{ states('sensor.living_room_temperature') | float(0) }}"
+
+    - action: rest_command.supabase_push_climate
+      data:
+        entity_id: climate.living_room
+        metric: humidity
+        value: "{{ states('sensor.living_room_humidity') | float(0) }}"
+
+    - action: rest_command.supabase_push_climate
+      data:
+        entity_id: climate.living_room
+        metric: setpoint
+        # Nest exposes the setpoint differently depending on mode, so this MUST
+        # branch: heat/cool use the `temperature` attribute, but heat_cool (a
+        # target range, not a single point) uses target_temp_high/
+        # target_temp_low instead. hvac_mode here is the climate entity's STATE
+        # (states(...)) — not an attribute, do not use state_attr for it.
+        #
+        # In heat_cool we report whichever bound is actually governing right now,
+        # chosen by hvac_action. Do NOT average the pair: with heat 20 and cool 26
+        # the mean is 23, a temperature the thermostat never targets and never
+        # acts on, so the chart would show a setpoint line that doesn't exist.
+        # When it's idle in heat_cool neither bound governs; we report the heat
+        # bound, which is the one that fires first in an Indiana winter.
+        value: >-
+          {% set t = 'climate.living_room' %}
+          {% if states(t) == 'heat_cool' %}
+            {% if state_attr(t, 'hvac_action') == 'cooling' %}
+              {{ state_attr(t, 'target_temp_high') | float(0) }}
+            {% else %}
+              {{ state_attr(t, 'target_temp_low') | float(0) }}
+            {% endif %}
+          {% else %}
+            {{ state_attr(t, 'temperature') | float(0) }}
+          {% endif %}
+
+    - action: rest_command.supabase_push_climate
+      data:
+        entity_id: climate.living_room
+        metric: hvac_action
+        # hvac_action IS an attribute (unlike hvac_mode above), mapped here to
+        # the numeric encoding climate_readings expects:
+        # off=0, idle=1, heating=2, cooling=3, unknown=-1.
+        value: >-
+          {% set action = state_attr('climate.living_room', 'hvac_action') %}
+          {%- if action == 'off' -%}
+            0
+          {%- elif action == 'idle' -%}
+            1
+          {%- elif action == 'heating' -%}
+            2
+          {%- elif action == 'cooling' -%}
+            3
+          {%- else -%}
+            -1
+          {%- endif -%}
+
+# ---------------------------------------------------------------------------
+# Verifying it works:
+#   1. Developer Tools → Actions → run `rest_command.supabase_push_climate` once
+#      with entity_id: climate.living_room, metric: temperature, value: 21 — it
+#      should return status 201.
+#   2. In Supabase: `select * from climate_readings order by recorded_at desc limit 10;`
+#   3. Watch it tick: re-run that query after 5 minutes and confirm recorded_at
+#      moved and all four metrics (temperature, humidity, setpoint, hvac_action)
+#      are present.
+#
+# If you get 401/403, the key in secrets.yaml is the anon key rather than
+# service_role. If you get 409, the entity_id has no matching row in
+# `thermostats` — add it there first (see the commented INSERT at the bottom of
+# climate_schema.sql).
+# ---------------------------------------------------------------------------

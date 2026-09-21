@@ -5,8 +5,8 @@ struct SettingsView: View {
     @Environment(AppState.self) private var app
 
     @State private var urlString = ""
-    @State private var token = ""
-    @State private var threshold: Double = 25
+    @State private var anonKey = ""
+    @State private var threshold: Double = AppSettings.defaultDryThreshold
     @State private var testResult: TestResult?
     @State private var testing = false
 
@@ -14,12 +14,12 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Home Assistant") {
-                TextField("http://homeassistant.local:8123", text: $urlString)
+            Section("Supabase") {
+                TextField("https://your-project.supabase.co", text: $urlString)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                SecureField("Long-lived access token", text: $token)
+                SecureField("Anon (public) key", text: $anonKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button(testing ? "Testing…" : "Save & Test Connection") {
@@ -36,13 +36,13 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Token") {
-                Text("In Home Assistant: profile → Security → Long-Lived Access Tokens → Create. The token is stored only in this device's Keychain.")
+            Section("Key") {
+                Text("In Supabase: Project Settings → API. Copy the Project URL and the anon (public) key — not the service_role key, which belongs only on your Home Assistant Pi. The key is stored in this device's Keychain.")
                     .font(.footnote).foregroundStyle(.secondary)
-                if KeychainStore.hasToken {
-                    Button("Remove saved token", role: .destructive) {
-                        KeychainStore.deleteToken()
-                        token = ""
+                if KeychainStore.hasKey {
+                    Button("Remove saved key", role: .destructive) {
+                        KeychainStore.deleteKey()
+                        anonKey = ""
                         testResult = nil
                     }
                 }
@@ -55,6 +55,13 @@ struct SettingsView: View {
                         app.dryThreshold = threshold
                     }
                 }
+            }
+
+            Section("Units") {
+                Toggle("Use Fahrenheit", isOn: Binding(
+                    get: { app.useFahrenheit },
+                    set: { app.useFahrenheit = $0 }
+                ))
             }
         }
         .navigationTitle("Settings")
@@ -69,9 +76,13 @@ struct SettingsView: View {
         testResult = nil
         defer { testing = false }
 
-        app.client.baseURLString = urlString.trimmingCharacters(in: .whitespaces)
-        if !token.isEmpty {
-            KeychainStore.saveToken(token.trimmingCharacters(in: .whitespaces))
+        app.client.baseURLString = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !anonKey.isEmpty {
+            let status = KeychainStore.saveKey(anonKey.trimmingCharacters(in: .whitespacesAndNewlines))
+            guard status == errSecSuccess else {
+                testResult = .fail("Couldn't save the key to the Keychain (OSStatus \(status)).")
+                return
+            }
         }
         do {
             try await app.client.testConnection()
