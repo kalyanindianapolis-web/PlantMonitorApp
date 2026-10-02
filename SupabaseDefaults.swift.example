@@ -1,0 +1,15 @@
+import Foundation
+
+// Copy this file to PlantMonitor/App/SupabaseDefaults.swift and fill in your own
+// Supabase project values. That path is gitignored on purpose.
+//
+// Both values come from: Supabase Dashboard > Project Settings > API
+//   url     -> "Project URL"
+//   anonKey -> the "anon" / "public" key
+//
+// NEVER put the service_role key here. It bypasses row-level security; it belongs
+// only in secrets.yaml on the Home Assistant Pi.
+enum SupabaseDefaults {
+    static let url = "https://YOUR-PROJECT-REF.supabase.co"
+    static let anonKey = "YOUR-ANON-PUBLIC-KEY"
+}

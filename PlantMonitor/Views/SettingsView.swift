@@ -37,14 +37,18 @@ struct SettingsView: View {
             }
 
             Section("Key") {
-                Text("In Supabase: Project Settings → API. Copy the Project URL and the anon (public) key — not the service_role key, which belongs only on your Home Assistant Pi. The key is stored in this device's Keychain.")
-                    .font(.footnote).foregroundStyle(.secondary)
                 if KeychainStore.hasKey {
+                    Text("Using a key you entered on this device. Remove it to fall back to the one built into the app.")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Button("Remove saved key", role: .destructive) {
                         KeychainStore.deleteKey()
                         anonKey = ""
                         testResult = nil
+                        urlString = app.client.baseURLString
                     }
+                } else {
+                    Text("Using the project built into the app — nothing to set up. Enter a URL and anon key above only if you want to point this device at a different Supabase project.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
 

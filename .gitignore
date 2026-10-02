@@ -2,3 +2,8 @@
 xcuserdata/
 *.xcuserstate
 DerivedData/
+
+# Baked-in Supabase credentials. The anon key is safe to ship inside the app binary
+# but this repo is public, so the file itself stays out of git.
+# Copy SupabaseDefaults.swift.example to this path to build.
+PlantMonitor/App/SupabaseDefaults.swift

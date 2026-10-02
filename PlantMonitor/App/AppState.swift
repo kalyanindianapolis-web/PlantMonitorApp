@@ -44,7 +44,11 @@ final class AppState {
 
     var sensors: [MoistureSensor] = []
     var thermostats: [ThermostatSnapshot] = []
+    /// Plant-fetch error. Kept separate from `climateError` so a failure in one
+    /// tab never surfaces on the other — they refresh independently, and whichever
+    /// finished last would otherwise win.
     var lastError: String?
+    var climateError: String?
     var isLoading = false
 
     /// Below this percent a plant is considered "dry" for alerts.
@@ -87,9 +91,9 @@ final class AppState {
         guard isConfigured else { return }
         do {
             thermostats = try await client.fetchThermostats()
-            lastError = nil
+            climateError = nil
         } catch {
-            lastError = error.localizedDescription
+            climateError = error.localizedDescription
         }
     }
 

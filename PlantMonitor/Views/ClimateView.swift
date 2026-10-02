@@ -33,7 +33,7 @@ struct ClimateView: View {
 
     private var list: some View {
         ScrollView {
-            if let error = app.lastError {
+            if let error = app.climateError {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(.orange)
@@ -68,10 +68,10 @@ struct ClimateView: View {
 
     private var empty: some View {
         ContentUnavailableView {
-            Label(app.lastError == nil ? "No thermostats yet" : "Couldn't reach Supabase",
-                  systemImage: app.lastError == nil ? "thermometer" : "wifi.exclamationmark")
+            Label(app.climateError == nil ? "No thermostats yet" : "Couldn't reach Supabase",
+                  systemImage: app.climateError == nil ? "thermometer" : "wifi.exclamationmark")
         } description: {
-            if let error = app.lastError {
+            if let error = app.climateError {
                 Text(error)
             } else {
                 Text("Connected, but the thermostats table is empty. Add a row to the thermostats table to see it here.")

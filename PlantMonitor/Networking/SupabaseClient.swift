@@ -39,13 +39,26 @@ final class SupabaseClient {
         self.session = session
     }
 
+    /// Settings override first, then the credentials baked into the app. Family
+    /// members install from TestFlight and never see a setup screen.
     var baseURLString: String {
-        get { UserDefaults.standard.string(forKey: Self.baseURLKey) ?? "" }
+        get {
+            let stored = UserDefaults.standard.string(forKey: Self.baseURLKey) ?? ""
+            return stored.isEmpty ? SupabaseDefaults.url : stored
+        }
         set { UserDefaults.standard.set(newValue, forKey: Self.baseURLKey) }
     }
 
+    /// A key the user saved in Settings, else the bundled one. Trimmed on use so a
+    /// pasted trailing newline can't produce a malformed header.
+    var resolvedKey: String? {
+        let key = (KeychainStore.loadKey() ?? SupabaseDefaults.anonKey)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return key.isEmpty ? nil : key
+    }
+
     var isConfigured: Bool {
-        KeychainStore.hasKey && URL(string: baseURLString)?.host != nil
+        resolvedKey != nil && URL(string: baseURLString)?.host != nil
     }
 
     // MARK: - Public API
@@ -139,13 +152,7 @@ final class SupabaseClient {
     }
 
     private func makeRequest(path: String, query: [URLQueryItem] = []) throws -> URLRequest {
-        // Trim on use as well as on save: a key pasted with a trailing newline would
-        // otherwise produce a malformed header and a confusing "key rejected" error.
-        guard KeychainStore.hasKey,
-              let key = KeychainStore.loadKey()?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !key.isEmpty else {
-            throw SupabaseError.notConfigured
-        }
+        guard let key = resolvedKey else { throw SupabaseError.notConfigured }
         let trimmed = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, var components = URLComponents(string: trimmed) else {
             throw SupabaseError.badURL
