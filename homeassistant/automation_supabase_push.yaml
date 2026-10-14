@@ -18,6 +18,10 @@
   triggers:
     - trigger: time_pattern
       minutes: "/5"
+    # Fired by automation_command_executor.yaml 60 s after a successful watering,
+    # so the app sees the new moisture without waiting for the next 5-minute tick.
+    - trigger: event
+      event_type: plant_monitor_push_moisture
   actions:
     - repeat:
         # `entity` is the real Home Assistant entity_id, which ESPHome prefixes with
@@ -32,6 +36,8 @@
             key: sensor.zz_plant_moisture
           - entity: sensor.plant_monitor_living_room_devils_ivy_moisture
             key: sensor.devils_ivy_moisture
+          - entity: sensor.living_room_plant_monitor_living_room_ponytail_palm_moisture
+            key: sensor.ponytail_palm_moisture
         sequence:
           # Skip sensors that are offline or still starting up — the column is
           # NOT NULL and "unavailable" isn't a number.

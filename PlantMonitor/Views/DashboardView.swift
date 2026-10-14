@@ -89,7 +89,7 @@ struct DashboardView: View {
             if let error = app.lastError {
                 Text(error)
             } else {
-                Text("Connected, but the plants table is empty. Run supabase/schema.sql to add your six plants.")
+                Text("Connected, but the plants table is empty. Run supabase/schema.sql to add your plants.")
             }
         } actions: {
             Button("Retry") { Task { await app.refresh() } }

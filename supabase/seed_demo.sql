@@ -28,7 +28,8 @@ from (values
     -- entity_id,                      decay/hr, watering period (h), phase offset
     ('sensor.snake_plant_moisture',       1.05::numeric,  72::numeric,  6::numeric),
     ('sensor.zz_plant_moisture',          0.80::numeric,  96::numeric, 30::numeric),
-    ('sensor.devils_ivy_moisture',        1.60::numeric,  48::numeric, 12::numeric)
+    ('sensor.devils_ivy_moisture',        1.60::numeric,  48::numeric, 12::numeric),
+    ('sensor.ponytail_palm_moisture',     0.60::numeric, 120::numeric, 50::numeric)
 ) as p (entity_id, decay, period_h, phase_h)
 cross join generate_series(
     now() - interval '7 days',

@@ -1,6 +1,6 @@
 # Plant Monitor — iPhone App
 
-A native SwiftUI app that reads your 6-plant soil-moisture system from a **Supabase**
+A native SwiftUI app that reads your 4-plant soil-moisture system from a **Supabase**
 Postgres database. Live gauges, history charts, watering log, per-plant care profiles,
 and best-effort dry-alert notifications — **from anywhere**, not just home Wi-Fi.
 
@@ -39,7 +39,7 @@ PlantMonitor/
   Notifications/  NotificationManager.swift, BackgroundRefresh.swift
   Info.plist      Background-task keys
 supabase/
-  schema.sql      Tables, the latest_readings view, RLS policies, the 6 plants
+  schema.sql      Tables, the latest_readings view, RLS policies, the 4 plants
   seed_demo.sql   7 days of synthetic readings, so you can test with no hardware
 homeassistant/
   rest_command.yaml              Paste into configuration.yaml
@@ -57,7 +57,7 @@ PostgREST, matching the rest of the codebase.
 
 1. Create a project at [supabase.com](https://supabase.com) (the free tier is plenty).
 2. SQL Editor → New query → paste **`supabase/schema.sql`** → Run. This creates the
-   tables, the `latest_readings` view, row-level security, and your six plants.
+   tables, the `latest_readings` view, row-level security, and your four plants.
 3. Project Settings → API → copy the **Project URL** and the **anon (public)** key.
 
 > **Key hygiene.** The app gets only the *anon* key, which RLS restricts to `SELECT`.
@@ -102,7 +102,7 @@ Pi and no ESP32 running — including in the Simulator:
 
 1. Run `supabase/seed_demo.sql` in the SQL Editor. It writes 7 days of 15-minute
    samples per plant, shaped as watering spikes followed by a slow dry-down.
-2. Launch the app and point it at the project. You should get six gauges in mixed
+2. Launch the app and point it at the project. You should get four gauges in mixed
    red/yellow/green bands, populated history charts, and several auto-detected
    waterings in each plant's log.
 
@@ -158,11 +158,15 @@ If `xcodebuild` can't load `IDESimulatorFoundation` at all, run
 | Snake Plant Moisture | `sensor.snake_plant_moisture` | Snake Plant |
 | ZZ Plant Moisture | `sensor.zz_plant_moisture` | ZZ Plant |
 | Devils Ivy Moisture | `sensor.devils_ivy_moisture` | Devils Ivy |
+| Ponytail Palm Moisture | `sensor.ponytail_palm_moisture` | Ponytail Palm |
 
 Display names now come from the `plants` table, so renaming a plant is an `UPDATE` —
 no app change and no ESPHome reflash.
 
-Sensors 4-6 (Ponytail Palm, Plant 5, Plant 6) still exist in
-`../Soil Moisture/plant-monitor-living-room.yaml` but are uncalibrated placeholders,
-so they are deliberately excluded from the schema and the Home Assistant push. Add
-them back once real probes are fitted and calibrated.
+Plant 4 (Ponytail Palm, GPIO33) was calibrated on 2026-10-13 (2.694 V dry, 1.143 V
+wet) from the "Ponytail Palm Probe Voltage" diagnostic sensor.
+
+Check real HA entity ids under Developer Tools → States before editing the push
+automation. Home Assistant named plant 4's entity with the area prefix
+(`sensor.living_room_plant_monitor_living_room_ponytail_palm_moisture`), unlike
+plants 1-3, and a wrong id is skipped silently.

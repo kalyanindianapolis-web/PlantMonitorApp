@@ -59,11 +59,10 @@ grant select on latest_readings to anon;
 -- ---------------------------------------------------------------- plants
 
 -- Names mirror the ESPHome `name:` values in plant-monitor-living-room.yaml.
--- Only the three calibrated sensors are listed. Sensors 4-6 (Ponytail Palm,
--- Plant 5, Plant 6) exist in the ESPHome config but are uncalibrated placeholders,
--- so they are deliberately left out until real probes are fitted and calibrated.
+-- One row per probe wired to the ESP32 (GPIO 34, 35, 32, 33).
 insert into plants (entity_id, name) values
     ('sensor.snake_plant_moisture',   'Snake Plant'),
     ('sensor.zz_plant_moisture',      'ZZ Plant'),
-    ('sensor.devils_ivy_moisture',    'Devils Ivy')
+    ('sensor.devils_ivy_moisture',    'Devils Ivy'),
+    ('sensor.ponytail_palm_moisture', 'Ponytail Palm')
 on conflict (entity_id) do nothing;
