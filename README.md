@@ -55,6 +55,15 @@ Shared/               Code used by both the app and the widgets: MoistureBand,
 PlantMonitorWidgets/  The "Plants Today" widget: small and medium Home Screen sizes,
                       and three Lock Screen sizes
 Config/               Entitlements for both targets and the widget's Info.plist
+PlantMonitorTests/    Unit tests for the rules the verdicts rest on (no network)
+```
+
+Run the tests from Xcode with Cmd-U, or from the command line (boot the simulator
+first, or the first launch can fail with "Application failed preflight checks"):
+
+```bash
+xcodebuild test -project PlantMonitor.xcodeproj -scheme PlantMonitor \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 ```
 
 The app and the widget share the App Group `group.com.kalyanhari.plantmonitor`. The

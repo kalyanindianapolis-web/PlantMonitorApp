@@ -18,6 +18,13 @@
 			remoteGlobalIDString = BB0000000000000000000010;
 			remoteInfo = PlantMonitorWidgets;
 		};
+		CC0000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA0000000000000000000005;
+			remoteInfo = PlantMonitor;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -37,6 +44,7 @@
 /* Begin PBXFileReference section */
 		BB0000000000000000000002 /* PlantMonitorWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PlantMonitorWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000006 /* PlantMonitor.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PlantMonitor.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CC0000000000000000000002 /* PlantMonitorTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PlantMonitorTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -68,6 +76,11 @@
 			path = PlantMonitorWidgets;
 			sourceTree = "<group>";
 		};
+		CC0000000000000000000005 /* PlantMonitorTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PlantMonitorTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -85,6 +98,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC0000000000000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -94,6 +114,7 @@
 				AA0000000000000000000004 /* PlantMonitor */,
 				BB0000000000000000000005 /* Shared */,
 				BB0000000000000000000006 /* PlantMonitorWidgets */,
+				CC0000000000000000000005 /* PlantMonitorTests */,
 				AA0000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -103,6 +124,7 @@
 			children = (
 				AA0000000000000000000006 /* PlantMonitor.app */,
 				BB0000000000000000000002 /* PlantMonitorWidgets.appex */,
+				CC0000000000000000000002 /* PlantMonitorTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -154,6 +176,27 @@
 			productReference = BB0000000000000000000002 /* PlantMonitorWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		CC0000000000000000000010 /* PlantMonitorTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CC0000000000000000000011 /* Build configuration list for PBXNativeTarget "PlantMonitorTests" */;
+			buildPhases = (
+				CC0000000000000000000008 /* Sources */,
+				CC0000000000000000000007 /* Frameworks */,
+				CC0000000000000000000009 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				CC0000000000000000000014 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				CC0000000000000000000005 /* PlantMonitorTests */,
+			);
+			name = PlantMonitorTests;
+			productName = PlantMonitorTests;
+			productReference = CC0000000000000000000002 /* PlantMonitorTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -169,6 +212,10 @@
 					};
 					BB0000000000000000000010 = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					CC0000000000000000000010 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = AA0000000000000000000005;
 					};
 				};
 			};
@@ -188,6 +235,7 @@
 			targets = (
 				AA0000000000000000000005 /* PlantMonitor */,
 				BB0000000000000000000010 /* PlantMonitorWidgets */,
+				CC0000000000000000000010 /* PlantMonitorTests */,
 			);
 		};
 /* End PBXProject section */
@@ -201,6 +249,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BB0000000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CC0000000000000000000009 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -224,6 +279,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CC0000000000000000000008 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -231,6 +293,11 @@
 			isa = PBXTargetDependency;
 			target = BB0000000000000000000010 /* PlantMonitorWidgets */;
 			targetProxy = BB0000000000000000000003 /* PBXContainerItemProxy */;
+		};
+		CC0000000000000000000014 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AA0000000000000000000005 /* PlantMonitor */;
+			targetProxy = CC0000000000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -456,6 +523,40 @@
 			};
 			name = Release;
 		};
+		CC0000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 787X94Z8V2;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kalyanhari.plantmonitor.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PlantMonitor.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PlantMonitor";
+			};
+			name = Debug;
+		};
+		CC0000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 787X94Z8V2;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kalyanhari.plantmonitor.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PlantMonitor.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PlantMonitor";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -482,6 +583,15 @@
 			buildConfigurations = (
 				BB0000000000000000000012 /* Debug */,
 				BB0000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CC0000000000000000000011 /* Build configuration list for PBXNativeTarget "PlantMonitorTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CC0000000000000000000012 /* Debug */,
+				CC0000000000000000000013 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
