@@ -12,6 +12,14 @@ enum AppSettings {
 
     private static let plantMinimumsKey = "plants.idealMinimums"
     private static let dryAlertedKey = "alerts.dryAlerted"
+    private static let climateAvailableKey = "climate.available"
+
+    /// Whether the last climate fetch found at least one thermostat. Remembered so
+    /// the Climate tab is there (or not) from the first frame of the next launch.
+    static var climateAvailable: Bool {
+        get { UserDefaults.standard.bool(forKey: climateAvailableKey) }
+        set { UserDefaults.standard.set(newValue, forKey: climateAvailableKey) }
+    }
 
     static let defaultDryThreshold: Double = 25
 
@@ -85,6 +93,14 @@ final class AppState {
     /// True when the Supabase project has no climate tables yet. Shown as a setup
     /// step on the Climate tab rather than as a connection failure.
     var climateNeedsSetup = false
+    /// The Climate tab is shown only once there is a thermostat to show. Until the
+    /// Nest is connected it would be a permanent "not set up" screen.
+    var showsClimate: Bool {
+        didSet {
+            AppSettings.climateAvailable = showsClimate
+            if !showsClimate { selectedTab = .today }
+        }
+    }
     var isLoading = false
     /// False until the first plant fetch has finished, so launch shows a spinner
     /// rather than a flash of the "No plants yet" screen.
@@ -108,6 +124,7 @@ final class AppState {
 
     init() {
         useFahrenheit = AppSettings.useFahrenheit
+        showsClimate = AppSettings.climateAvailable
     }
 
     var isConfigured: Bool { client.isConfigured }
@@ -142,6 +159,7 @@ final class AppState {
             thermostats = try await client.fetchThermostats()
             climateError = nil
             climateNeedsSetup = false
+            if showsClimate != !thermostats.isEmpty { showsClimate = !thermostats.isEmpty }
             reconcilePendingSetpoints()
         } catch {
             guard !Self.isCancellation(error) else { return }
@@ -149,6 +167,7 @@ final class AppState {
                 // The plants tables exist but the climate ones were never created.
                 climateNeedsSetup = true
                 climateError = nil
+                if showsClimate { showsClimate = false }
             } else {
                 climateError = error.localizedDescription
             }
@@ -200,9 +219,13 @@ final class AppState {
         // restart it every time the app becomes active again.
         guard pollTask == nil else { return }
         pollTask = Task {
+            var tick = 0
             while !Task.isCancelled {
                 await refresh()
-                await refreshClimate()
+                // While climate isn't set up there's nothing to poll; look again
+                // every 15 minutes in case the tables have appeared.
+                if !climateNeedsSetup || tick % 15 == 0 { await refreshClimate() }
+                tick += 1
                 try? await Task.sleep(for: .seconds(interval))
             }
         }

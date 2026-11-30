@@ -88,12 +88,5 @@ struct DryingForecast: Equatable {
     }
 
     /// "about 9 days of water left", for a days-left figure.
-    static func waterLeftText(days: Double) -> String {
-        switch days {
-        case ..<1: return "less than a day of water left"
-        case ..<1.5: return "about 1 day of water left"
-        case 60...: return "more than 60 days of water left"
-        default: return "about \(Int(days.rounded())) days of water left"
-        }
-    }
+    static func waterLeftText(days: Double) -> String { WaterLeft.text(days: days) }
 }

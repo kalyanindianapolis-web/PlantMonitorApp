@@ -23,13 +23,20 @@ struct PlantMonitorApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TabView(selection: $appState.selectedTab) {
-                DashboardView()
-                    .tabItem { Label("Today", systemImage: "leaf.fill") }
-                    .tag(AppTab.today)
-                ClimateView()
-                    .tabItem { Label("Climate", systemImage: "thermometer.medium") }
-                    .tag(AppTab.climate)
+            Group {
+                if appState.showsClimate {
+                    TabView(selection: $appState.selectedTab) {
+                        DashboardView()
+                            .tabItem { Label("Today", systemImage: "leaf.fill") }
+                            .tag(AppTab.today)
+                        ClimateView()
+                            .tabItem { Label("Climate", systemImage: "thermometer.medium") }
+                            .tag(AppTab.climate)
+                    }
+                } else {
+                    // No thermostat yet: a lone tab would be a bar with one button.
+                    DashboardView()
+                }
             }
             .environment(appState)
             // Polling is owned here, at the root, not by either tab. When each tab

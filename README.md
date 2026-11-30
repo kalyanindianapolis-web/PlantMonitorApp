@@ -46,6 +46,21 @@ homeassistant/
   automation_supabase_push.yaml  Paste into automations.yaml
 ```
 
+Also in the repo:
+
+```
+Shared/               Code used by both the app and the widgets: MoistureBand,
+                      PlantSnapshot / PlantSummary (the one place a plant's verdict
+                      is decided), SharedStore (App Group storage)
+PlantMonitorWidgets/  The "Plants Today" widget: small and medium Home Screen sizes,
+                      and three Lock Screen sizes
+Config/               Entitlements for both targets and the widget's Info.plist
+```
+
+The app and the widget share the App Group `group.com.kalyanhari.plantmonitor`. The
+build number is `CURRENT_PROJECT_VERSION` at the project level, so both targets
+always carry the same one. The Climate tab stays hidden until a thermostat reports.
+
 No third-party Swift packages — the Supabase client is plain `URLSession` against
 PostgREST, matching the rest of the codebase.
 

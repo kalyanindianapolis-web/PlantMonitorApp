@@ -2,53 +2,40 @@ import SwiftUI
 import SwiftData
 
 /// One plant as the Today screen shows it: the live reading joined with its care
-/// profile, the band that follows from the two, and how long its water will last.
+/// profile. The verdict itself comes from `PlantSnapshot`, which the widgets share.
 struct PlantEntry: Identifiable {
     let sensor: MoistureSensor
     let profile: PlantProfile?
+    let snapshot: PlantSnapshot
     let band: MoistureBand
     /// Days until the reading reaches the plant's minimum; nil when there's no
     /// measurable dry-down or no live reading.
     let daysLeft: Double?
 
     var id: String { sensor.id }
-    var name: String { profile?.displayName ?? sensor.name }
-    var idealMin: Double { profile?.idealMin ?? MoistureBand.defaultMin }
-    var idealMax: Double { profile?.idealMax ?? MoistureBand.defaultMax }
-    var rangeText: String { "\(Int(idealMin))–\(Int(idealMax))%" }
+    var name: String { snapshot.name }
+    var idealMin: Double { snapshot.idealMin }
+    var idealMax: Double { snapshot.idealMax }
+    var rangeText: String { snapshot.rangeText }
 
     init(sensor: MoistureSensor, profile: PlantProfile?, forecast: DryingForecast?) {
         self.sensor = sensor
         self.profile = profile
-        let band = sensor.band(for: profile)
-        self.band = band
-        if let forecast, let value = sensor.value, band != .unknown {
-            daysLeft = forecast.daysLeft(current: value,
-                                         minimum: profile?.idealMin ?? MoistureBand.defaultMin)
-        } else {
-            daysLeft = nil
-        }
+        let snapshot = PlantSnapshot(
+            id: sensor.id,
+            name: profile?.displayName ?? sensor.name,
+            value: sensor.value,
+            recordedAt: sensor.lastUpdated,
+            idealMin: profile?.idealMin ?? MoistureBand.defaultMin,
+            idealMax: profile?.idealMax ?? MoistureBand.defaultMax,
+            lossPerDay: forecast?.lossPerDay)
+        self.snapshot = snapshot
+        band = snapshot.band()
+        daysLeft = snapshot.daysLeft()
     }
 
-    /// Most urgent first: plants below their minimum (furthest below first), then
-    /// sensors that aren't reporting, then everything else by water left.
     static func byUrgency(_ a: PlantEntry, _ b: PlantEntry) -> Bool {
-        func rank(_ entry: PlantEntry) -> Int {
-            switch entry.band {
-            case .dry: return 0
-            case .unknown: return 1
-            default: return 2
-            }
-        }
-        if rank(a) != rank(b) { return rank(a) < rank(b) }
-        if a.band == .dry {
-            let aGap = (a.sensor.value ?? 0) - a.idealMin
-            let bGap = (b.sensor.value ?? 0) - b.idealMin
-            if aGap != bGap { return aGap < bGap }
-        } else if a.daysLeft != b.daysLeft {
-            return (a.daysLeft ?? .infinity) < (b.daysLeft ?? .infinity)
-        }
-        return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        PlantSnapshot.byUrgency()(a.snapshot, b.snapshot)
     }
 
     /// The one-line verdict under the plant's name.
@@ -116,6 +103,10 @@ struct DashboardView: View {
         .task {
             await NotificationManager.requestAuthorization()
             BackgroundRefresh.schedule()
+        }
+        // Keep the widgets in step with whatever this screen is showing.
+        .onChange(of: entries.map(\.snapshot), initial: true) { _, snapshots in
+            WidgetSync.publish(plants: snapshots, client: app.client)
         }
         // Runs once when the sensor list first loads (and again only if it changes).
         .task(id: app.sensors.map(\.id)) { await bootstrap() }
@@ -258,31 +249,22 @@ private struct TodayBanner: View {
     let entries: [PlantEntry]
 
     var body: some View {
-        let dry = entries.filter { $0.band == .dry }
-        let live = entries.filter { $0.band != .unknown }
-
-        if let first = dry.first {
-            NavigationLink(value: first.sensor) {
-                card(tint: .red, icon: "drop.fill",
-                     title: dry.count == 1 ? "\(first.name) needs water" : "\(dry.count) plants need water",
-                     detail: dry.count == 1
-                        ? "\(first.sensor.displayValue), below its \(first.rangeText) range"
-                        : dry.map(\.name).joined(separator: ", "),
-                     showsChevron: true)
+        let summary = PlantSummary(plants: entries.map(\.snapshot))
+        switch summary.kind {
+        case .needsWater:
+            if let sensor = entries.first(where: { $0.id == summary.focus?.id })?.sensor {
+                NavigationLink(value: sensor) {
+                    card(tint: .red, icon: "drop.fill", title: summary.title,
+                         detail: summary.detail, showsChevron: true)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-        } else if live.isEmpty {
+        case .noReadings, .noPlants:
             card(tint: .orange, icon: "exclamationmark.triangle.fill",
-                 title: "No recent readings",
-                 detail: "None of the sensors has reported in the last 30 minutes. Check the ESP32 and Home Assistant.")
-        } else if let next = live.first(where: { $0.daysLeft != nil }), let days = next.daysLeft {
+                 title: summary.title, detail: summary.detail)
+        case .allGood:
             card(tint: .green, icon: "checkmark.circle.fill",
-                 title: "Nothing to water today",
-                 detail: "Next up: \(next.name), \(DryingForecast.waterLeftText(days: days)).")
-        } else {
-            card(tint: .green, icon: "checkmark.circle.fill",
-                 title: "Nothing to water today",
-                 detail: "Every reporting plant is at or above its minimum.")
+                 title: summary.title, detail: summary.detail)
         }
     }
 

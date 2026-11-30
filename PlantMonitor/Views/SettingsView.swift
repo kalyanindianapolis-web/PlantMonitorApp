@@ -78,6 +78,16 @@ struct SettingsView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
+            if !app.showsClimate {
+                Section("Climate") {
+                    Text(app.climateNeedsSetup
+                         ? "Hidden until it's set up. Run schema_climate.sql, climate_modes.sql and commands.sql from the supabase folder in the Supabase SQL Editor, then add your thermostat. The Climate tab appears once a thermostat reports."
+                         : "Hidden until a thermostat reports. Add a row to the thermostats table and connect it in Home Assistant.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("Check again") { Task { await app.refreshClimate() } }
+                }
+            }
+
             Section("Units") {
                 Toggle("Use Fahrenheit", isOn: Binding(
                     get: { app.useFahrenheit },

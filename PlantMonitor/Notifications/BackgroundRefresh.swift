@@ -34,6 +34,7 @@ enum BackgroundRefresh {
             do {
                 let sensors = try await client.fetchMoistureSensors()
                 await NotificationManager.notifyDryPlants(sensors)
+                WidgetSync.updateReadings(from: sensors)
                 task.setTaskCompleted(success: true)
             } catch {
                 task.setTaskCompleted(success: false)
