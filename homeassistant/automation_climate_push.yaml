@@ -26,9 +26,35 @@
     thermostat to Supabase's `climate_readings` table so the iPhone app can read
     them from outside the house.
   mode: single
+  variables:
+    # Everything Home Assistant hands a template is in HA's DISPLAY unit, not the
+    # integration's native unit. The Nest integration stores Celsius internally, but
+    # the sensor component converts a temperature device_class to
+    # hass.config.units.temperature_unit before the state is published, and the
+    # climate component runs its attributes through show_temp() with the same unit.
+    # So on a US (imperial) install these templates see Fahrenheit.
+    #
+    # Supabase stores Celsius, so we convert here rather than assuming. Asking the
+    # sensor what unit it is actually reporting beats hardcoding: it stays correct if
+    # the HA unit system is ever changed. If you don't have the companion temperature
+    # sensor, replace this with a literal '°F' or '°C'.
+    ha_unit: "{{ state_attr('sensor.living_room_temperature', 'unit_of_measurement') }}"
   triggers:
     - trigger: time_pattern
       minutes: "/5"
+    # Fired by automation_command_executor.yaml straight after a successful
+    # thermostat command, so the app sees the new setpoint/mode within seconds
+    # instead of waiting out the 5-minute tick above.
+    #
+    # An EVENT rather than `automation.trigger` on an entity_id, deliberately:
+    # Home Assistant derives an automation's entity_id from its ALIAS, not from
+    # the `id:` field — this automation is automation.push_climate_readings_to_supabase,
+    # NOT automation.plant_monitor_climate_push. Referencing it by entity_id would
+    # break the moment the alias changed, or if it were created through the UI with
+    # different wording, and the failure is a silent "entity not found" at runtime.
+    # An event name is ours and stays stable.
+    - trigger: event
+      event_type: plant_monitor_push_climate
   conditions:
     # Guard the WHOLE push: skip every metric below when any source entity is
     # unavailable/unknown/missing so we never write sentinel rows.
@@ -51,11 +77,11 @@
       data:
         entity_id: climate.living_room
         metric: temperature
-        # Values are Celsius, deliberately: HA's Nest integration always reports
-        # Celsius regardless of the display-unit setting, so Celsius is the
-        # storage format everywhere; Fahrenheit conversion happens only in the
-        # app at render time.
-        value: "{{ states('sensor.living_room_temperature') | float(0) }}"
+        # Stored in Celsius (see the ha_unit note above) — the app's
+        # `temperature_c` column and its .asFahrenheit conversion both assume it.
+        value: >-
+          {% set v = states('sensor.living_room_temperature') | float(0) %}
+          {{ (((v - 32) * 5 / 9) if ha_unit == '°F' else v) | round(2) }}
 
     - action: rest_command.supabase_push_climate
       data:
@@ -79,17 +105,42 @@
         # acts on, so the chart would show a setpoint line that doesn't exist.
         # When it's idle in heat_cool neither bound governs; we report the heat
         # bound, which is the one that fires first in an Indiana winter.
+        #
+        # Converted to Celsius for storage, same as the temperature metric above —
+        # climate attributes come through show_temp() in HA's display unit too.
         value: >-
           {% set t = 'climate.living_room' %}
           {% if states(t) == 'heat_cool' %}
             {% if state_attr(t, 'hvac_action') == 'cooling' %}
-              {{ state_attr(t, 'target_temp_high') | float(0) }}
+              {% set v = state_attr(t, 'target_temp_high') | float(0) %}
             {% else %}
-              {{ state_attr(t, 'target_temp_low') | float(0) }}
+              {% set v = state_attr(t, 'target_temp_low') | float(0) %}
             {% endif %}
           {% else %}
-            {{ state_attr(t, 'temperature') | float(0) }}
+            {% set v = state_attr(t, 'temperature') | float(0) %}
           {% endif %}
+          {{ (((v - 32) * 5 / 9) if ha_unit == '°F' else v) | round(2) }}
+
+    - action: rest_command.supabase_push_climate
+      data:
+        entity_id: climate.living_room
+        metric: hvac_mode
+        # hvac_mode is the climate entity's STATE (states(...)), not an attribute —
+        # unlike hvac_action below. Mapped to the encoding climate_readings expects:
+        # off=0, heat=1, cool=2, heat_cool=3, unknown=-1.
+        value: >-
+          {% set mode = states('climate.living_room') %}
+          {%- if mode == 'off' -%}
+            0
+          {%- elif mode == 'heat' -%}
+            1
+          {%- elif mode == 'cool' -%}
+            2
+          {%- elif mode == 'heat_cool' -%}
+            3
+          {%- else -%}
+            -1
+          {%- endif -%}
 
     - action: rest_command.supabase_push_climate
       data:
@@ -111,6 +162,16 @@
           {%- else -%}
             -1
           {%- endif -%}
+
+    - action: rest_command.supabase_push_climate
+      data:
+        entity_id: climate.living_room
+        metric: preset_mode
+        # preset_mode IS an attribute (like hvac_action, unlike hvac_mode above).
+        # Nest only exposes 'eco' vs everything else, so no unknown/-1 case here —
+        # see the ENCODING note in the climate-modes migration for the full picture.
+        value: >-
+          {{ 1 if state_attr('climate.living_room', 'preset_mode') == 'eco' else 0 }}
 
 # ---------------------------------------------------------------------------
 # Verifying it works:

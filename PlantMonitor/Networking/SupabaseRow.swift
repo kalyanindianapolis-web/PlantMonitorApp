@@ -39,6 +39,8 @@ struct LatestClimate: Decodable {
     let setpointC: Double?
     let hvacAction: Int?
     let recordedAt: Date?
+    let hvacMode: Int?
+    let presetMode: Int?
 
     enum CodingKeys: String, CodingKey {
         case entityId = "entity_id"
@@ -48,6 +50,8 @@ struct LatestClimate: Decodable {
         case setpointC = "setpoint_c"
         case hvacAction = "hvac_action"
         case recordedAt = "recorded_at"
+        case hvacMode = "hvac_mode"
+        case presetMode = "preset_mode"
     }
 }
 

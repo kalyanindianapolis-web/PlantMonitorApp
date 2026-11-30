@@ -10,10 +10,32 @@ struct SettingsView: View {
     @State private var testResult: TestResult?
     @State private var testing = false
 
+    @State private var showSignIn = false
+    @State private var signInEmail = ""
+    @State private var signInPassword = ""
+    @State private var isSigningIn = false
+    @State private var signInError: String?
+
     enum TestResult { case ok, fail(String) }
 
     var body: some View {
         Form {
+            Section("Account") {
+                if app.auth.isSignedIn {
+                    Text(app.auth.email ?? "Signed in")
+                        .foregroundStyle(.secondary)
+                    Button("Sign Out", role: .destructive) {
+                        app.auth.signOut()
+                    }
+                } else {
+                    Text("Sign in to control thermostats. Readings work without an account.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("Sign In") {
+                        showSignIn = true
+                    }
+                }
+            }
+
             Section("Supabase") {
                 TextField("https://your-project.supabase.co", text: $urlString)
                     .textInputAutocapitalization(.never)
@@ -72,6 +94,53 @@ struct SettingsView: View {
         .onAppear {
             urlString = app.client.baseURLString
             threshold = app.dryThreshold
+        }
+        .sheet(isPresented: $showSignIn) {
+            signInSheet
+        }
+    }
+
+    private var signInSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Email", text: $signInEmail)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.emailAddress)
+                    SecureField("Password", text: $signInPassword)
+                }
+                if let signInError {
+                    Label(signInError, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+            }
+            .navigationTitle("Sign In")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showSignIn = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSigningIn ? "Signing in…" : "Sign In") {
+                        Task { await signIn() }
+                    }
+                    .disabled(isSigningIn || signInEmail.isEmpty || signInPassword.isEmpty)
+                }
+            }
+        }
+    }
+
+    private func signIn() async {
+        isSigningIn = true
+        defer { isSigningIn = false }
+        do {
+            try await app.auth.signIn(email: signInEmail, password: signInPassword)
+            signInPassword = ""
+            signInError = nil
+            showSignIn = false
+        } catch {
+            signInError = error.localizedDescription
         }
     }
 

@@ -41,6 +41,7 @@ enum AppSettings {
 @Observable
 final class AppState {
     let client = SupabaseClient()
+    let auth = SupabaseAuth()
 
     var sensors: [MoistureSensor] = []
     var thermostats: [ThermostatSnapshot] = []
@@ -50,6 +51,14 @@ final class AppState {
     var lastError: String?
     var climateError: String?
     var isLoading = false
+
+    /// entityId -> the setpoint the user just asked for, shown until a reading confirms
+    /// it (within 0.3°C) or 120s pass. HA pushes readings only every 5 minutes, so
+    /// without this the UI would snap back to the stale server value right after a tap
+    /// and look broken.
+    var pendingSetpointC: [String: Double] = [:]
+    /// When each pending entry was set, so `refreshClimate` can expire stale ones.
+    private var pendingSetpointSetAt: [String: Date] = [:]
 
     /// Below this percent a plant is considered "dry" for alerts.
     var dryThreshold: Double {
@@ -92,6 +101,45 @@ final class AppState {
         do {
             thermostats = try await client.fetchThermostats()
             climateError = nil
+            reconcilePendingSetpoints()
+        } catch {
+            climateError = error.localizedDescription
+        }
+    }
+
+    /// Clears a pending setpoint once a freshly-fetched reading confirms it (within
+    /// 0.3°C) or 120s have passed, whichever comes first. Called from `refreshClimate`
+    /// — the actual arrival point for readings — rather than a detached timer, so there
+    /// is nothing separate to cancel or leak.
+    @MainActor
+    private func reconcilePendingSetpoints() {
+        guard !pendingSetpointC.isEmpty else { return }
+        let now = Date()
+        for (entityId, pending) in pendingSetpointC {
+            let timedOut = now.timeIntervalSince(pendingSetpointSetAt[entityId] ?? now) > 120
+            let confirmed = thermostats
+                .first { $0.entityId == entityId }?
+                .setpointC
+                .map { abs($0 - pending) <= 0.3 } ?? false
+            if confirmed || timedOut {
+                pendingSetpointC.removeValue(forKey: entityId)
+                pendingSetpointSetAt.removeValue(forKey: entityId)
+            }
+        }
+    }
+
+    /// Sends a thermostat command. Requires sign-in; on failure sets `climateError`
+    /// (never `lastError` — a climate failure must never surface on the Plants tab).
+    @MainActor
+    func send(_ command: ThermostatCommand, to entityId: String) async {
+        if case .setTemperature(let celsius) = command {
+            // Written first so the UI updates instantly, before the network call.
+            pendingSetpointC[entityId] = celsius
+            pendingSetpointSetAt[entityId] = Date()
+        }
+        do {
+            let token = try await auth.validAccessToken()
+            try await client.sendCommand(command, to: entityId, accessToken: token)
         } catch {
             climateError = error.localizedDescription
         }

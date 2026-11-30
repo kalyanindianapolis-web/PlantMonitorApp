@@ -1,0 +1,257 @@
+# Plant Monitor — execute pending thermostat/pump commands from Supabase
+#
+# Paste into automations.yaml (or Settings → Automations → ⋮ → Edit in YAML on a new
+# automation), then reload automations. Depends on rest_commands_poll.yaml being
+# loaded first (the sensor and the supabase_mark_command rest_command it defines).
+#
+# *** ONE PLACEHOLDER TO REPLACE: the ESPHome action ***
+# `esphome.plant_monitor_living_room_water_plant` — ESPHome derives that service
+# name from the DEVICE name, so if your device isn't named "Plant Monitor Living
+# Room" look up the real one under Developer Tools -> Actions (filter "esphome.")
+# and replace it. It also does not exist at all until the pump firmware is flashed.
+#
+# The thermostat/pump entity_id needs no replacement: it comes from the command
+# row, straight from whatever the app sent.
+#
+# NO AUTOMATION ENTITY IDS ARE REFERENCED HERE, on purpose. The follow-up pushes
+# fire EVENTS (plant_monitor_push_climate / plant_monitor_push_moisture) rather
+# than calling automation.trigger on an entity_id. Home Assistant derives an
+# automation's entity_id from its ALIAS, not from its `id:` field — so the climate
+# push automation is actually automation.push_climate_readings_to_supabase, and an
+# automation Kalyan created in the UI could be named anything at all. Hardcoding
+# either would fail at runtime with "entity not found", silently, only on the
+# reconcile step. The listener side lives in automation_climate_push.yaml's
+# triggers; the moisture push automation needs the matching event trigger added by
+# whoever owns it.
+#
+# ONE-TIME SETUP FOR water_now: in HA, go to the ESPHome device -> Configure and
+# tick "Allow the device to perform Home Assistant actions". It is OFF by default.
+# Without it the firmware's esphome.plant_watering_result event never reaches HA, so
+# the wait_for_trigger below always expires and EVERY watering command comes back
+# failed with "timeout: no response from ESP32" — even when the pump actually ran.
+# That symptom looks like a broken automation rather than a missing checkbox, so
+# check this first.
+#
+# mode: queued (NOT single), required: the water_now branch below waits up to 20s
+# for the ESP32 to ack. In `mode: single` a slow water_now would block the run, and
+# every command queued up behind it — including unrelated thermostat taps — would be
+# silently dropped rather than run late. `queued` runs them one at a time, in the
+# order they arrived, up to `max` waiting; `single` would drop them instead.
+
+- alias: Execute pending Supabase commands
+  id: plant_monitor_command_executor
+  description: >-
+    Polls the pending-command sensor and executes thermostat/pump commands the app
+    queued in Supabase, then acks the row with rest_command.supabase_mark_command.
+  mode: queued
+  max: 10
+  triggers:
+    - trigger: state
+      entity_id: sensor.plant_monitor_pending_command
+  conditions:
+    # The sensor's sentinel state is "none" when the queue is empty; also guard the
+    # sensor's own unavailable/unknown states so a flaky poll doesn't look like a
+    # real command with no attributes to read.
+    - condition: template
+      value_template: >-
+        {{ trigger.to_state.state not in ['none', 'unavailable', 'unknown'] }}
+  variables:
+    cmd_id: "{{ trigger.to_state.state }}"
+    cmd_entity_id: "{{ trigger.to_state.attributes.entity_id }}"
+    cmd_command: "{{ trigger.to_state.attributes.command }}"
+    cmd_num_value: "{{ trigger.to_state.attributes.num_value }}"
+    cmd_text_value: "{{ trigger.to_state.attributes.text_value }}"
+    # climate.set_temperature interprets its `temperature:` value in
+    # hass.config.units.temperature_unit and converts to the entity's native unit
+    # (see climate/__init__.py's async_service_temperature_set). Supabase stores
+    # Celsius, so on a US/imperial install passing 21 straight through would be read
+    # as 21°F — about -6°C — and the thermostat would try to freeze the house.
+    # Ask the companion sensor what unit HA is actually displaying rather than
+    # hardcoding; replace with a literal '°F'/'°C' if you have no such sensor.
+    ha_unit: "{{ state_attr('sensor.living_room_temperature', 'unit_of_measurement') }}"
+  actions:
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: "{{ cmd_command == 'set_temperature' }}"
+          sequence:
+            - action: climate.set_temperature
+              target:
+                entity_id: "{{ cmd_entity_id }}"
+              data:
+                # Celsius out of Supabase -> HA's display unit (see ha_unit above).
+                temperature: >-
+                  {% set c = cmd_num_value | float %}
+                  {{ ((c * 9 / 5 + 32) if ha_unit == '°F' else c) | round(1) }}
+            - action: rest_command.supabase_mark_command
+              data:
+                id: "{{ cmd_id }}"
+                status: done
+                error: null
+            # Reconcile the app in seconds rather than waiting out the climate
+            # push automation's own 5-minute cadence.
+            - event: plant_monitor_push_climate
+
+        - conditions:
+            - condition: template
+              value_template: "{{ cmd_command == 'set_hvac_mode' }}"
+          sequence:
+            - action: climate.set_hvac_mode
+              target:
+                entity_id: "{{ cmd_entity_id }}"
+              data:
+                hvac_mode: "{{ cmd_text_value }}"
+            - action: rest_command.supabase_mark_command
+              data:
+                id: "{{ cmd_id }}"
+                status: done
+                error: null
+            - event: plant_monitor_push_climate
+
+        - conditions:
+            - condition: template
+              value_template: "{{ cmd_command == 'set_preset_mode' }}"
+          sequence:
+            - action: climate.set_preset_mode
+              target:
+                entity_id: "{{ cmd_entity_id }}"
+              data:
+                preset_mode: "{{ cmd_text_value }}"
+            - action: rest_command.supabase_mark_command
+              data:
+                id: "{{ cmd_id }}"
+                status: done
+                error: null
+            - event: plant_monitor_push_climate
+
+        - conditions:
+            - condition: template
+              value_template: "{{ cmd_command == 'water_now' }}"
+          sequence:
+            # continue_on_error: the pump firmware ships later than this file, so
+            # until Kalyan flashes the build that defines it this action does not
+            # exist and HA raises "action not found". Without this flag that error
+            # aborts the sequence before the row is ever acked, leaving it pending
+            # until the janitor expires it 5 minutes later. With it, the
+            # wait_for_trigger below simply times out and the row is marked failed
+            # promptly, with a reason.
+            - action: esphome.plant_monitor_living_room_water_plant
+              continue_on_error: true
+              data:
+                plant_key: "{{ cmd_entity_id }}"
+                seconds: "{{ cmd_num_value | int }}"
+            - wait_for_trigger:
+                - trigger: event
+                  event_type: esphome.plant_watering_result
+                  event_data:
+                    plant_key: "{{ cmd_entity_id }}"
+              timeout: "00:00:20"
+            # The ESP32 can legitimately REFUSE to water (cooldown, daily cap,
+            # reservoir low, a NaN sensor reading) — that's a normal `done` ack of a
+            # real refusal, not an automation failure, so status/error come from the
+            # event's own `ok`/`reason` rather than being assumed just because an
+            # event came back at all.
+            - if:
+                - condition: template
+                  value_template: "{{ wait.trigger is not none }}"
+              then:
+                # `| bool` is REQUIRED, not defensive. ESPHome's homeassistant.event
+                # payload is map<string,string> over the native API, so the firmware
+                # sends ok as the literal string "true" or "false" (see
+                # Soil Moisture/plant-monitor-living-room.yaml). In Jinja a non-empty
+                # string is truthy, so a bare `if ...data.ok` is TRUE even for "false"
+                # — every refusal (reservoir low, cooldown, daily cap) would be
+                # recorded as a successful watering. HA's bool filter maps "false" to
+                # False.
+                - action: rest_command.supabase_mark_command
+                  data:
+                    id: "{{ cmd_id }}"
+                    status: "{{ 'done' if wait.trigger.event.data.ok | bool else 'failed' }}"
+                    # reason is "ok" on success; keep the error column null then, so a
+                    # non-null error always means something actually went wrong.
+                    error: >-
+                      {{ none if wait.trigger.event.data.ok | bool
+                         else wait.trigger.event.data.reason | default('refused by ESP32') }}
+                - if:
+                    - condition: template
+                      value_template: "{{ wait.trigger.event.data.ok | bool }}"
+                  then:
+                    # Only after an actual watering — soil takes time to register,
+                    # so the app would otherwise show pre-watering moisture for up
+                    # to 5 minutes after a visibly-run pump.
+                    - delay: "00:01:00"
+                    - event: plant_monitor_push_moisture
+              else:
+                - action: rest_command.supabase_mark_command
+                  data:
+                    id: "{{ cmd_id }}"
+                    status: failed
+                    error: "timeout: no response from ESP32"
+
+      # Defence in depth only: the `commands` table CHECK constraint already
+      # restricts `command` to these four values, so this should be unreachable.
+      default:
+        - action: rest_command.supabase_mark_command
+          data:
+            id: "{{ cmd_id }}"
+            status: failed
+            error: "unknown command: {{ cmd_command }}"
+
+# ---------------------------------------------------------------------------
+# Verifying it works:
+#   1. Make sure rest_commands_poll.yaml is loaded (sensor + supabase_mark_command
+#      both reload cleanly) and this automation is enabled.
+#   2. In Supabase: insert a throwaway row —
+#        insert into commands (entity_id, command, num_value)
+#        values ('climate.living_room', 'set_temperature', 21);
+#   3. Within ~15-30s: Developer Tools → States shows climate.living_room's
+#      target temperature move to 21°C, the `commands` row flips to status=done,
+#      and automation.plant_monitor_climate_push's last-triggered time updates.
+#   4. For water_now: insert
+#        insert into commands (entity_id, command, num_value)
+#        values ('sensor.snake_plant_moisture', 'water_now', 5);
+#      and confirm the pump runs (or is refused with a reason) and the row lands on
+#      done/failed with that reason in `error`, not stuck on pending.
+#   5. Queueing check: insert two set_temperature rows back to back and confirm both
+#      execute in order rather than the second being dropped — this is what `mode:
+#      queued` (vs. `single`) buys you.
+#
+# If commands sit on `pending` forever, check the automation's trace for which
+# `choose` branch ran (or whether the top-level condition rejected the trigger) before
+# suspecting Supabase.
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Janitor: unwedge the queue if a command never got acked.
+#
+# The executor marks every command it runs, so in normal operation this never fires.
+# It exists for the abnormal case: HA restarting between "service called" and "status
+# PATCHed", or the PATCH itself failing. Without it, that one row stays `pending`
+# forever and — because the poll sensor reports the OLDEST pending id and the executor
+# triggers on that id CHANGING — every later command is silently ignored. Controls
+# would simply stop working with no error anywhere.
+#
+# Five minutes is comfortably longer than the slowest branch (water_now waits up to
+# 20s for its ESP32 ack), so a legitimately in-flight command is never expired.
+# ---------------------------------------------------------------------------
+- alias: Expire stale pending commands
+  id: plant_monitor_command_janitor
+  description: >-
+    Marks commands still pending after 5 minutes as failed, so a lost ack cannot
+    permanently block the command queue.
+  mode: single
+  triggers:
+    - trigger: time_pattern
+      minutes: "/1"
+  actions:
+    - action: rest_command.supabase_expire_commands
+      data:
+        # PostgREST wants an ISO-8601 timestamp. HA exposes utcnow() as its own
+        # template function (now() is local); UTC sidesteps DST entirely.
+        #
+        # Formatted with a literal Z rather than .isoformat(), deliberately: this
+        # value is interpolated into a URL QUERY STRING, and isoformat() on a
+        # tz-aware UTC datetime ends in "+00:00" — where a raw '+' decodes as a
+        # SPACE, handing PostgREST a malformed timestamp. 'Z' is URL-safe and means
+        # the same instant.
+        cutoff: "{{ (utcnow() - timedelta(minutes=5)).strftime('%Y-%m-%dT%H:%M:%SZ') }}"

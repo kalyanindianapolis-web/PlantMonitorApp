@@ -47,6 +47,13 @@ struct ThermostatSnapshot: Identifiable, Hashable, Sendable {
     let setpointC: Double?
     let hvacAction: HvacAction
     let recordedAt: Date?
+    /// What the thermostat is SET TO, not what it's doing (that's `hvacAction`).
+    /// Optional because a thermostat that hasn't reported this metric yet must
+    /// render as unknown, not as a guessed mode.
+    let hvacMode: HvacMode?
+    /// Whether the eco preset is active. Optional for the same reason as
+    /// `hvacMode` — nil means "never reported", not "off".
+    let presetEco: Bool?
 }
 
 /// One point on a climate history chart.
@@ -59,4 +66,51 @@ struct ClimatePoint: Identifiable, Sendable {
 extension Double {
     /// Nest/HA always give Celsius; the UI converts at render time.
     var asFahrenheit: Double { self * 9 / 5 + 32 }
+}
+
+/// Mirrors the `set_hvac_mode` text_value CHECK constraint in the `commands` table —
+/// a typo'd mode fails to compile instead of failing silently server-side.
+enum HvacMode: String, CaseIterable, Hashable, Sendable {
+    case off, heat, cool, heatCool = "heat_cool"
+
+    var label: String {
+        switch self {
+        case .off: return "Off"
+        case .heat: return "Heat"
+        case .cool: return "Cool"
+        case .heatCool: return "Auto"
+        }
+    }
+}
+
+/// A user-initiated write to the `commands` table. Kept as an enum rather than loose
+/// strings so a caller can't assemble a (command, numValue, textValue) combination the
+/// server-side CHECK constraints would reject.
+enum ThermostatCommand: Sendable {
+    case setTemperature(celsius: Double)
+    case setHvacMode(HvacMode)
+    case setPreset(eco: Bool)
+
+    var name: String {
+        switch self {
+        case .setTemperature: return "set_temperature"
+        case .setHvacMode: return "set_hvac_mode"
+        case .setPreset: return "set_preset_mode"
+        }
+    }
+
+    var numValue: Double? {
+        switch self {
+        case .setTemperature(let celsius): return celsius
+        case .setHvacMode, .setPreset: return nil
+        }
+    }
+
+    var textValue: String? {
+        switch self {
+        case .setTemperature: return nil
+        case .setHvacMode(let mode): return mode.rawValue
+        case .setPreset(let eco): return eco ? "eco" : "none"
+        }
+    }
 }

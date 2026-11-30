@@ -7,6 +7,10 @@ enum SupabaseError: LocalizedError {
     case missingSchema
     case http(Int)
     case decoding(String)
+    /// A Postgres CHECK constraint rejected the write (HTTP 400) — e.g. a setpoint
+    /// outside 10-30°C. The bare status code tells the user nothing useful, so this
+    /// case carries PostgREST's response body text instead.
+    case constraintViolation(String)
 
     var errorDescription: String? {
         switch self {
@@ -16,6 +20,7 @@ enum SupabaseError: LocalizedError {
         case .missingSchema: return "Table not found. Run supabase/schema.sql in the Supabase SQL Editor first."
         case .http(let code): return "Supabase returned HTTP \(code)."
         case .decoding(let detail): return "Couldn't read the response: \(detail)"
+        case .constraintViolation(let detail): return "Supabase rejected the request: \(detail)"
         }
     }
 }
@@ -114,7 +119,20 @@ final class SupabaseClient {
                         humidity: row.humidity,
                         setpointC: row.setpointC,
                         hvacAction: row.hvacAction.flatMap(HvacAction.init(rawValue:)) ?? .unknown,
-                        recordedAt: row.recordedAt)
+                        recordedAt: row.recordedAt,
+                        // hvac_mode is stored numerically (see climate_modes.sql), unlike
+                        // HvacMode's own String rawValue (used for the commands table), so
+                        // the code->case mapping has to be done by hand here.
+                        hvacMode: row.hvacMode.flatMap { code in
+                            switch code {
+                            case 0: return HvacMode.off
+                            case 1: return HvacMode.heat
+                            case 2: return HvacMode.cool
+                            case 3: return HvacMode.heatCool
+                            default: return nil
+                            }
+                        },
+                        presetEco: row.presetMode.flatMap { $0 == 1 ? true : ($0 == 0 ? false : nil) })
                 }
         } catch {
             throw SupabaseError.decoding(error.localizedDescription)
@@ -151,7 +169,17 @@ final class SupabaseClient {
         return formatter.string(from: date)
     }
 
-    private func makeRequest(path: String, query: [URLQueryItem] = []) throws -> URLRequest {
+    /// Not `private`: SupabaseAuth builds auth-endpoint requests through this too, so
+    /// the URL-assembly logic (trailing-slash tolerance, query items, apikey header)
+    /// exists in exactly one place.
+    ///
+    /// `apikey` always carries the anon key — that's what identifies the Supabase
+    /// project — even for an authenticated call. `accessToken`, when supplied,
+    /// replaces only the `Authorization` bearer so Supabase can tell *this* caller
+    /// apart from an anonymous one; put the JWT in `apikey` instead and the request
+    /// fails.
+    func makeRequest(path: String, query: [URLQueryItem] = [], method: String = "GET",
+                      body: Data? = nil, accessToken: String? = nil) throws -> URLRequest {
         guard let key = resolvedKey else { throw SupabaseError.notConfigured }
         let trimmed = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, var components = URLComponents(string: trimmed) else {
@@ -165,9 +193,11 @@ final class SupabaseClient {
         guard let url = components.url, url.host != nil else { throw SupabaseError.badURL }
 
         var request = URLRequest(url: url)
+        request.httpMethod = method
         request.setValue(key, forHTTPHeaderField: "apikey")
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(accessToken ?? key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
         request.timeoutInterval = 15
         return request
     }
@@ -176,6 +206,46 @@ final class SupabaseClient {
     private func getData(path: String, query: [URLQueryItem] = []) async throws -> Data {
         let request = try makeRequest(path: path, query: query)
         return try await send(request)
+    }
+
+    /// POSTs an already-encoded JSON body, for writes. `Prefer: return=minimal` skips
+    /// PostgREST echoing the inserted row back, since callers here only care whether
+    /// the insert succeeded.
+    private func postJSON(path: String, body: Data, accessToken: String?) async throws -> Data {
+        var request = try makeRequest(path: path, method: "POST", body: body, accessToken: accessToken)
+        request.setValue("return=minimal", forHTTPHeaderField: "Prefer")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw SupabaseError.http(-1) }
+        switch http.statusCode {
+        case 200...299: return data
+        case 401, 403: throw SupabaseError.unauthorized
+        case 400:
+            let detail = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw SupabaseError.constraintViolation((detail?.isEmpty == false ? detail : nil) ?? "Request rejected (HTTP 400).")
+        case 404: throw SupabaseError.missingSchema
+        default: throw SupabaseError.http(http.statusCode)
+        }
+    }
+
+    /// Inserts a row into the generic `commands` table for the executor (Home
+    /// Assistant poller) to pick up. Requires a signed-in user: `anon` has no RLS
+    /// policy on this table at all, by design — the anon key ships in the binary.
+    func sendCommand(_ command: ThermostatCommand, to entityId: String, accessToken: String) async throws {
+        struct Payload: Encodable {
+            let entity_id: String
+            let command: String
+            let num_value: Double?
+            let text_value: String?
+        }
+        let payload = Payload(entity_id: entityId, command: command.name,
+                               num_value: command.numValue, text_value: command.textValue)
+        let body: Data
+        do {
+            body = try JSONEncoder().encode(payload)
+        } catch {
+            throw SupabaseError.decoding(error.localizedDescription)
+        }
+        _ = try await postJSON(path: "/rest/v1/commands", body: body, accessToken: accessToken)
     }
 
     private func send(_ request: URLRequest) async throws -> Data {

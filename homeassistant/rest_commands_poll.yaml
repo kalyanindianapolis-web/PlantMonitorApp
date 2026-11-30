@@ -1,0 +1,112 @@
+# Plant Monitor — poll Supabase for pending thermostat/pump commands
+#
+# Paste the `sensor:` entries into Home Assistant's configuration.yaml UNDER your
+# existing `sensor:` key (as a list item, not a second top-level `sensor:` block —
+# same warning as rest_command.yaml makes for `rest_command:`), and the
+# `rest_command:` entry under your existing `rest_command:` key as a sibling of
+# `supabase_push_reading:` / `supabase_push_climate:`.
+#
+# Credentials: reuses the SAME secrets.yaml keys as rest_command.yaml
+# (supabase_service_key / supabase_authorization) — do not add new secret names,
+# this talks to the same Supabase project with the same service_role key, which
+# bypasses RLS so it can see and mark rows `anon` is never granted access to.
+#
+# Why poll instead of a webhook: PostgREST has no outbound push, so a short-interval
+# GET of "the oldest pending row" is the simplest ack-capable design. 15s scan_interval
+# keeps command latency low without hammering the free tier — commands are rare
+# (someone tapping a stepper), unlike the 5-minute telemetry cadence above.
+
+sensor:
+  - platform: rest
+    name: Plant Monitor pending command
+    unique_id: plant_monitor_pending_command
+    resource: "https://YOUR-PROJECT-REF.supabase.co/rest/v1/commands?status=eq.pending&order=requested_at.asc&limit=1"
+    method: GET
+    headers:
+      apikey: !secret supabase_service_key
+      Authorization: !secret supabase_authorization
+    scan_interval: 15
+    # PostgREST always returns a JSON ARRAY, even for ?limit=1 — there is no
+    # bare-object mode. An unguarded value_json[0] throws (IndexError via Jinja)
+    # the moment the queue is empty, which is the common case, so the length
+    # check MUST short-circuit before any indexing happens. The sentinel state
+    # is the string "none" (not HA's "unknown"/"unavailable") so the automation
+    # below can tell "nothing pending" apart from "sensor is broken".
+    value_template: >-
+      {%- if value_json | length > 0 -%}
+        {{ value_json[0].id }}
+      {%- else -%}
+        none
+      {%- endif -%}
+    # Only resolves when the array has a [0] to point at; when it's empty the
+    # path simply doesn't resolve and no attributes are set, which is fine
+    # because the state is already the "none" sentinel in that case.
+    json_attributes_path: "$.[0]"
+    json_attributes:
+      - id
+      - entity_id
+      - command
+      - num_value
+      - text_value
+      - status
+      - requested_at
+
+rest_command:
+  supabase_mark_command:
+    url: "https://YOUR-PROJECT-REF.supabase.co/rest/v1/commands?id=eq.{{ id }}"
+    method: PATCH
+    content_type: "application/json"
+    headers:
+      apikey: !secret supabase_service_key
+      Authorization: !secret supabase_authorization
+      # Don't send the updated row back — we don't need it and it wastes bandwidth.
+      Prefer: "return=minimal"
+    payload: >-
+      {"status": "{{ status }}",
+       "executed_at": "{{ now().isoformat() }}",
+       "error": {{ error | to_json }}}
+    timeout: 15
+
+  # Fails every command still sitting in `pending` past a cutoff.
+  #
+  # Why this exists: the poll sensor's state is the OLDEST pending command's id, and
+  # the executor fires on that state CHANGING. If a command runs but its status PATCH
+  # never lands — HA restarts mid-flight, a transient network blip — that row stays
+  # pending forever, the sensor's state never moves off its id, and every command
+  # queued behind it is silently ignored. One dropped PATCH would disable all control
+  # until the row was hand-edited in Supabase. Expiring stale rows unwedges the queue
+  # on its own.
+  supabase_expire_commands:
+    url: >-
+      https://YOUR-PROJECT-REF.supabase.co/rest/v1/commands?status=eq.pending&requested_at=lt.{{ cutoff }}
+    method: PATCH
+    content_type: "application/json"
+    headers:
+      apikey: !secret supabase_service_key
+      Authorization: !secret supabase_authorization
+      Prefer: "return=minimal"
+    payload: >-
+      {"status": "failed",
+       "executed_at": "{{ now().isoformat() }}",
+       "error": "expired: never executed (Home Assistant restart or lost ack)"}
+    timeout: 15
+
+# ---------------------------------------------------------------------------
+# Verifying it works:
+#   1. In Supabase, insert a throwaway row:
+#        insert into commands (entity_id, command, num_value)
+#        values ('climate.living_room', 'set_temperature', 21);
+#   2. Within 15s, Developer Tools → States should show
+#      sensor.plant_monitor_pending_command flip from "none" to that row's id,
+#      with attributes entity_id/command/num_value/text_value/status/requested_at
+#      populated from it.
+#   3. Developer Tools → Actions → run `rest_command.supabase_mark_command` with
+#      id: <that id>, status: done, error: (leave blank) — it should return 204/200,
+#      and the sensor should flip back to "none" on the next poll.
+#   4. In Supabase: `select * from commands order by requested_at desc limit 5;`
+#      and confirm status/executed_at updated.
+#
+# If the sensor sits on "unavailable" instead of flipping to "none" when the
+# queue is empty, the GET itself is failing — check 401/403 (service_role key
+# vs. anon key mixup) before suspecting the template.
+# ---------------------------------------------------------------------------

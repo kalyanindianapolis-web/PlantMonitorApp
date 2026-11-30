@@ -1,3 +1,27 @@
+-- ###########################################################################
+-- ##  SUPERSEDED — DO NOT RUN THIS FILE.  Use supabase/schema_climate.sql.  ##
+-- ###########################################################################
+--
+-- Two climate schemas ended up committed to this repo. They create the same
+-- thermostats/climate_readings tables, but build `latest_climate` differently,
+-- and schema_climate.sql is the better one on both counts:
+--   * scalar subqueries that hit the (entity_id, metric, recorded_at desc)
+--     index directly, instead of this file's CTE-and-pivot;
+--   * value::int on hvac_action, which this file leaves as double precision
+--     while the app decodes that column as Int.
+--
+-- Confirmed as of 2026-10-13: neither file had been applied to the live
+-- Supabase project yet, so there is nothing to migrate off — just run the
+-- other one.
+--
+-- Canonical order:
+--   schema.sql -> schema_climate.sql -> climate_modes.sql -> commands.sql
+--
+-- Kept only so the history of this decision is legible; safe to delete.
+--
+-- ---------------------------------------------------------------------------
+-- Original header follows.
+--
 -- Plant Monitor — Climate (Nest thermostat) schema
 -- Run this once in the Supabase SQL Editor (Dashboard → SQL Editor → New query),
 -- after schema.sql. This is additive: it lives alongside `plants`/`readings` and
