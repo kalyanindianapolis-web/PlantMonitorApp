@@ -95,6 +95,9 @@ struct PlantEditView: View {
         profile.photoData = photoData
         if existing == nil { context.insert(profile) }
         try? context.save()
+        // Keep the alert threshold and the reminder in step with what was just saved.
+        AppSettings.plantMinimums[profile.entityId] = profile.idealMin
+        profile.refreshWateringReminder()
         dismiss()
     }
 }

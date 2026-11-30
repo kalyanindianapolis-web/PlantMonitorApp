@@ -27,7 +27,7 @@ struct PlantPhoto: View {
         ZStack {
             placeholderBackground
             Image(systemName: "leaf.fill")
-                .font(.largeTitle)
+                .font(.system(size: min(height * 0.45, 34)))
                 .foregroundStyle(.green.opacity(0.55))
         }
     }

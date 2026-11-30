@@ -46,5 +46,6 @@ enum WateringDetector {
             context.insert(WateringEvent(date: date, plant: profile))
         }
         try? context.save()
+        profile.refreshWateringReminder()
     }
 }

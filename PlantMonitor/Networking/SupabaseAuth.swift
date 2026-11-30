@@ -65,7 +65,14 @@ final class SupabaseAuth {
     func signIn(email: String, password: String) async throws {
         struct Payload: Encodable { let email: String; let password: String }
         let body = try JSONEncoder().encode(Payload(email: email, password: password))
-        let data = try await tokenRequest(grantType: "password", body: body)
+        let data: Data
+        do {
+            data = try await tokenRequest(grantType: "password", body: body)
+        } catch SupabaseError.unauthorized {
+            // The token endpoint answers 400 for bad credentials. Reported as-is it
+            // read "Key rejected", which sent people looking at the wrong thing.
+            throw SupabaseError.invalidLogin
+        }
         try store(from: data, fallbackEmail: email)
     }
 

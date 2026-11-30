@@ -4,6 +4,8 @@ enum SupabaseError: LocalizedError {
     case notConfigured
     case badURL
     case unauthorized
+    /// Sign-in was refused: wrong email or password, or no such account.
+    case invalidLogin
     case missingSchema
     case http(Int)
     case decoding(String)
@@ -17,6 +19,7 @@ enum SupabaseError: LocalizedError {
         case .notConfigured: return "Supabase URL or anon key is missing. Open Settings."
         case .badURL: return "The Supabase project URL is invalid. It should look like https://abcdefgh.supabase.co"
         case .unauthorized: return "Key rejected. Check you pasted the anon (public) key from Supabase → Project Settings → API."
+        case .invalidLogin: return "Wrong email or password."
         case .missingSchema: return "Table not found. Run supabase/schema.sql in the Supabase SQL Editor first."
         case .http(let code): return "Supabase returned HTTP \(code)."
         case .decoding(let detail): return "Couldn't read the response: \(detail)"
@@ -87,9 +90,11 @@ final class SupabaseClient {
         }
     }
 
-    /// History samples for one plant since `start`, oldest first.
+    /// History samples for one plant since `start`, oldest first. Paged, so a long
+    /// range returns every sample rather than only the first 1,000.
     func fetchHistory(entityId: String, since start: Date) async throws -> [MoistureReading] {
-        let data = try await getData(
+        try await getAllRows(
+            ReadingRow.self,
             path: "/rest/v1/readings",
             query: [
                 URLQueryItem(name: "select", value: "value,recorded_at"),
@@ -97,12 +102,7 @@ final class SupabaseClient {
                 URLQueryItem(name: "recorded_at", value: "gte.\(Self.timestamp(start))"),
                 URLQueryItem(name: "order", value: "recorded_at.asc"),
             ])
-        do {
-            return try decoder.decode([ReadingRow].self, from: data)
-                .map { MoistureReading(date: $0.recordedAt, value: $0.value) }
-        } catch {
-            throw SupabaseError.decoding(error.localizedDescription)
-        }
+            .map { MoistureReading(date: $0.recordedAt, value: $0.value) }
     }
 
     /// Every thermostat with its most recent readings, sorted by name.
@@ -141,7 +141,8 @@ final class SupabaseClient {
 
     /// History samples for one thermostat's metric since `start`, oldest first.
     func fetchClimateHistory(entityId: String, metric: ClimateMetric, since start: Date) async throws -> [ClimatePoint] {
-        let data = try await getData(
+        try await getAllRows(
+            ClimateReadingRow.self,
             path: "/rest/v1/climate_readings",
             query: [
                 URLQueryItem(name: "select", value: "value,recorded_at"),
@@ -150,12 +151,7 @@ final class SupabaseClient {
                 URLQueryItem(name: "recorded_at", value: "gte.\(Self.timestamp(start))"),
                 URLQueryItem(name: "order", value: "recorded_at.asc"),
             ])
-        do {
-            return try decoder.decode([ClimateReadingRow].self, from: data)
-                .map { ClimatePoint(id: UUID(), date: $0.recordedAt, value: $0.value) }
-        } catch {
-            throw SupabaseError.decoding(error.localizedDescription)
-        }
+            .map { ClimatePoint(id: UUID(), date: $0.recordedAt, value: $0.value) }
     }
 
     // MARK: - Plumbing
@@ -200,6 +196,36 @@ final class SupabaseClient {
         request.httpBody = body
         request.timeoutInterval = 15
         return request
+    }
+
+    /// Rows asked for per request. Supabase caps a response at 1,000 rows by default
+    /// ("Max rows" under Project Settings > Data API) and silently drops the rest, so
+    /// anything longer has to be paged. Must not exceed that setting: a page shorter
+    /// than this is taken to be the last one.
+    private static let pageSize = 1000
+    /// Backstop against an unbounded loop: more than 60 days of 5-minute samples.
+    private static let maxRows = 20_000
+
+    /// Fetches every row matching `query`, one page at a time. `query` must carry a
+    /// stable `order`, or offset paging can skip or repeat rows.
+    private func getAllRows<Row: Decodable>(_ type: Row.Type, path: String,
+                                            query: [URLQueryItem]) async throws -> [Row] {
+        var rows: [Row] = []
+        while rows.count < Self.maxRows {
+            let data = try await getData(path: path, query: query + [
+                URLQueryItem(name: "limit", value: String(Self.pageSize)),
+                URLQueryItem(name: "offset", value: String(rows.count)),
+            ])
+            let page: [Row]
+            do {
+                page = try decoder.decode([Row].self, from: data)
+            } catch {
+                throw SupabaseError.decoding(error.localizedDescription)
+            }
+            rows += page
+            if page.count < Self.pageSize { break }
+        }
+        return rows
     }
 
     @discardableResult

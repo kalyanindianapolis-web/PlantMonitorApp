@@ -68,10 +68,16 @@ struct ClimateView: View {
 
     private var empty: some View {
         ContentUnavailableView {
-            Label(app.climateError == nil ? "No thermostats yet" : "Couldn't reach Supabase",
-                  systemImage: app.climateError == nil ? "thermometer" : "wifi.exclamationmark")
+            if app.climateNeedsSetup {
+                Label("Climate isn't set up yet", systemImage: "thermometer.medium.slash")
+            } else {
+                Label(app.climateError == nil ? "No thermostats yet" : "Couldn't reach Supabase",
+                      systemImage: app.climateError == nil ? "thermometer" : "wifi.exclamationmark")
+            }
         } description: {
-            if let error = app.climateError {
+            if app.climateNeedsSetup {
+                Text("Your Supabase project has no climate tables. Run schema_climate.sql, climate_modes.sql and commands.sql from the supabase folder in the SQL Editor, in that order.")
+            } else if let error = app.climateError {
                 Text(error)
             } else {
                 Text("Connected, but the thermostats table is empty. Add a row to the thermostats table to see it here.")
@@ -211,8 +217,8 @@ private struct ThermostatDetailView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            points = try await app.client.fetchClimateHistory(
-                entityId: thermostat.entityId, metric: .temperature, since: range.since)
+            points = Downsample.climate(try await app.client.fetchClimateHistory(
+                entityId: thermostat.entityId, metric: .temperature, since: range.since))
             error = nil
         } catch {
             self.error = error.localizedDescription

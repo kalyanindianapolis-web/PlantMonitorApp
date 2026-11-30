@@ -6,7 +6,6 @@ struct SettingsView: View {
 
     @State private var urlString = ""
     @State private var anonKey = ""
-    @State private var threshold: Double = AppSettings.defaultDryThreshold
     @State private var testResult: TestResult?
     @State private var testing = false
 
@@ -74,13 +73,9 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Dry alert threshold") {
-                VStack(alignment: .leading) {
-                    Text("Alert when a plant drops below \(Int(threshold))%")
-                    Slider(value: $threshold, in: 5...60, step: 5) { _ in
-                        app.dryThreshold = threshold
-                    }
-                }
+            Section("Dry alerts") {
+                Text("Each plant alerts once when it drops below the minimum of its own ideal range. Change the range from the plant's Edit screen.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
 
             Section("Units") {
@@ -93,7 +88,6 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .onAppear {
             urlString = app.client.baseURLString
-            threshold = app.dryThreshold
         }
         .sheet(isPresented: $showSignIn) {
             signInSheet

@@ -33,8 +33,7 @@ enum BackgroundRefresh {
             let client = SupabaseClient()
             do {
                 let sensors = try await client.fetchMoistureSensors()
-                await NotificationManager.notifyDryPlants(
-                    sensors, threshold: AppSettings.dryThreshold)
+                await NotificationManager.notifyDryPlants(sensors)
                 task.setTaskCompleted(success: true)
             } catch {
                 task.setTaskCompleted(success: false)

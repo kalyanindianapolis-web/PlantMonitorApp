@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Circular moisture gauge colored by band (red/yellow/green), matching the LEDs.
+/// Circular moisture gauge, coloured by the band the caller worked out from the
+/// plant's own ideal range.
 struct MoistureGauge: View {
     let value: Double?
+    var band: MoistureBand
     var size: CGFloat = 90
 
-    private var band: MoistureBand { MoistureBand(value: value) }
     private var fraction: Double { min(max((value ?? 0) / 100, 0), 1) }
 
     var body: some View {

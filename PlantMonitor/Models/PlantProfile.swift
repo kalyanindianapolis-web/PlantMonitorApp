@@ -56,6 +56,15 @@ final class PlantProfile {
         return Calendar.current.dateComponents([.day], from: last, to: .now).day
     }
 
+    /// Re-schedules (or cancels) this plant's watering reminder from its newest
+    /// logged watering and its interval. Call after a watering is logged or the
+    /// profile is edited.
+    func refreshWateringReminder() {
+        NotificationManager.updateWateringReminder(
+            plantName: displayName, entityId: entityId,
+            lastWatered: lastWatered, intervalDays: wateringIntervalDays)
+    }
+
     /// True when the watering interval has elapsed since the last logged watering.
     var isWateringOverdue: Bool {
         guard wateringIntervalDays > 0, let days = daysSinceWatered else { return false }

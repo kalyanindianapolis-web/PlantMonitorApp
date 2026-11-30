@@ -10,6 +10,9 @@ enum AppSettings {
     private static let legacyDryThresholdKey = "ha.dryThreshold"
     private static let useFahrenheitKey = "supabase.useFahrenheit"
 
+    private static let plantMinimumsKey = "plants.idealMinimums"
+    private static let dryAlertedKey = "alerts.dryAlerted"
+
     static let defaultDryThreshold: Double = 25
 
     static var dryThreshold: Double {
@@ -22,6 +25,26 @@ enum AppSettings {
             return legacy > 0 ? legacy : defaultDryThreshold
         }
         set { UserDefaults.standard.set(newValue, forKey: dryThresholdKey) }
+    }
+
+    /// entity_id -> that plant's ideal minimum, mirrored out of SwiftData so the
+    /// background refresh task can decide "dry" without opening the model store.
+    static var plantMinimums: [String: Double] {
+        get { UserDefaults.standard.dictionary(forKey: plantMinimumsKey) as? [String: Double] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: plantMinimumsKey) }
+    }
+
+    /// The level below which a plant alerts: its own ideal minimum, or the old global
+    /// threshold for a plant whose profile hasn't been mirrored yet.
+    static func dryMinimum(for entityId: String) -> Double {
+        plantMinimums[entityId] ?? dryThreshold
+    }
+
+    /// Plants that have already alerted for their current dry spell. Persisted so the
+    /// background task and the foreground poll share one answer.
+    static var dryAlerted: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: dryAlertedKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: dryAlertedKey) }
     }
 
     /// Defaults to true. `UserDefaults.bool(forKey:)` returns false for a key that was
@@ -37,7 +60,12 @@ enum AppSettings {
     }
 }
 
-/// App-wide state: the Supabase client, the latest sensor snapshot, polling, and the dry threshold.
+/// The app's top-level tabs. Held in `AppState` so one screen can send the user to another.
+enum AppTab: Hashable {
+    case today, climate
+}
+
+/// App-wide state: the Supabase client, the latest sensor snapshot, and polling.
 @Observable
 final class AppState {
     let client = SupabaseClient()
@@ -45,12 +73,22 @@ final class AppState {
 
     var sensors: [MoistureSensor] = []
     var thermostats: [ThermostatSnapshot] = []
+    var selectedTab: AppTab = .today
+    /// entity_id -> how fast that plant is drying, worked out from its recent history.
+    /// Absent when there isn't enough of a dry-down to measure (e.g. just watered).
+    var forecasts: [String: DryingForecast] = [:]
     /// Plant-fetch error. Kept separate from `climateError` so a failure in one
     /// tab never surfaces on the other — they refresh independently, and whichever
     /// finished last would otherwise win.
     var lastError: String?
     var climateError: String?
+    /// True when the Supabase project has no climate tables yet. Shown as a setup
+    /// step on the Climate tab rather than as a connection failure.
+    var climateNeedsSetup = false
     var isLoading = false
+    /// False until the first plant fetch has finished, so launch shows a spinner
+    /// rather than a flash of the "No plants yet" screen.
+    var hasLoadedPlants = false
 
     /// entityId -> the setpoint the user just asked for, shown until a reading confirms
     /// it (within 0.3°C) or 120s pass. HA pushes readings only every 5 minutes, so
@@ -59,11 +97,6 @@ final class AppState {
     var pendingSetpointC: [String: Double] = [:]
     /// When each pending entry was set, so `refreshClimate` can expire stale ones.
     private var pendingSetpointSetAt: [String: Date] = [:]
-
-    /// Below this percent a plant is considered "dry" for alerts.
-    var dryThreshold: Double {
-        didSet { AppSettings.dryThreshold = dryThreshold }
-    }
 
     /// Display unit for the Climate tab. Storage is always Celsius; this only affects
     /// rendering.
@@ -74,7 +107,6 @@ final class AppState {
     private var pollTask: Task<Void, Never>?
 
     init() {
-        dryThreshold = AppSettings.dryThreshold
         useFahrenheit = AppSettings.useFahrenheit
     }
 
@@ -88,10 +120,18 @@ final class AppState {
         do {
             sensors = try await client.fetchMoistureSensors()
             lastError = nil
-            await NotificationManager.notifyDryPlants(sensors, threshold: dryThreshold)
+            hasLoadedPlants = true
+            await NotificationManager.notifyDryPlants(sensors)
         } catch {
+            // A request cut short because polling stopped isn't a failure worth showing.
+            guard !Self.isCancellation(error) else { return }
             lastError = error.localizedDescription
+            hasLoadedPlants = true
         }
+    }
+
+    private static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     /// Mirrors `refresh()` for the Climate tab's thermostats.
@@ -101,9 +141,17 @@ final class AppState {
         do {
             thermostats = try await client.fetchThermostats()
             climateError = nil
+            climateNeedsSetup = false
             reconcilePendingSetpoints()
         } catch {
-            climateError = error.localizedDescription
+            guard !Self.isCancellation(error) else { return }
+            if case SupabaseError.missingSchema = error {
+                // The plants tables exist but the climate ones were never created.
+                climateNeedsSetup = true
+                climateError = nil
+            } else {
+                climateError = error.localizedDescription
+            }
         }
     }
 
@@ -148,7 +196,9 @@ final class AppState {
     /// Polls every 60s while the dashboard is on screen (Home Assistant pushes every 5 min).
     @MainActor
     func startPolling(interval: TimeInterval = 60) {
-        stopPolling()
+        // Already polling: leave the in-flight request alone rather than cancel and
+        // restart it every time the app becomes active again.
+        guard pollTask == nil else { return }
         pollTask = Task {
             while !Task.isCancelled {
                 await refresh()

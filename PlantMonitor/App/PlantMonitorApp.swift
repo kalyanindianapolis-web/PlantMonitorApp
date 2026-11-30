@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UserNotifications
 
 @main
 struct PlantMonitorApp: App {
@@ -17,15 +18,18 @@ struct PlantMonitorApp: App {
 
     init() {
         BackgroundRefresh.register()
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
     }
 
     var body: some Scene {
         WindowGroup {
-            TabView {
+            TabView(selection: $appState.selectedTab) {
                 DashboardView()
-                    .tabItem { Label("Plants", systemImage: "leaf.fill") }
+                    .tabItem { Label("Today", systemImage: "leaf.fill") }
+                    .tag(AppTab.today)
                 ClimateView()
                     .tabItem { Label("Climate", systemImage: "thermometer.medium") }
+                    .tag(AppTab.climate)
             }
             .environment(appState)
             // Polling is owned here, at the root, not by either tab. When each tab
@@ -39,9 +43,12 @@ struct PlantMonitorApp: App {
                 // Don't keep polling a backgrounded app — BackgroundRefresh covers
                 // that case, and this is the behaviour the per-tab .onDisappear
                 // used to give us for free.
+                // `.inactive` is deliberately ignored: a system alert or Control Centre
+                // makes the app inactive for a moment, and stopping there cancelled
+                // the request in flight and left an error on screen.
                 if phase == .active {
                     appState.startPolling()
-                } else {
+                } else if phase == .background {
                     appState.stopPolling()
                 }
             }
